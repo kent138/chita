@@ -669,6 +669,7 @@ const routes = [
   { re: /^\/sale$/,             render: renderSale },
   { re: /^\/b2b$/,              render: renderB2B },
   { re: /^\/returns$/,          render: renderReturns },
+  { re: /^\/delivery$/,         render: renderDeliveryPayment },
   { re: /^\/privacy$/,          render: renderPrivacy },
   { re: /^\/account$/,          render: renderAccount }
 ];
@@ -941,8 +942,8 @@ async function renderCheckout() {
           <div class="info-block">
             <h3>Способ доставки</h3>
             <label class="radio-card"><input type="radio" name="delivery" value="Самовывоз" checked><span><b>Самовывоз</b><small>ул. Бутина, 44, пом. 1, Чита — бесплатно</small></span></label>
-            <label class="radio-card"><input type="radio" name="delivery" value="Почта России"><span><b>Почта России</b><small>Доставка по всей России</small></span></label>
-            <label class="radio-card"><input type="radio" name="delivery" value="СДЭК"><span><b>СДЭК</b><small>До пункта выдачи или курьером</small></span></label>
+            <label class="radio-card"><input type="radio" name="delivery" value="Почта России"><span><b>Почта России</b><small>Стоимость и возможность отправки уточняются</small></span></label>
+            <label class="radio-card"><input type="radio" name="delivery" value="СДЭК"><span><b>СДЭК</b><small>Стоимость и доступность доставки уточняются</small></span></label>
             <div class="form-row" id="addressRow" hidden><label>Адрес доставки</label><input name="deliveryAddress" placeholder="Город, улица, дом, индекс"></div>
           </div>
 
@@ -1071,23 +1072,21 @@ function renderContacts() {
 //  СТРАНИЦА: БЛОГ
 // ============================================================
 function renderBlog() {
-  const posts = [
-    { icon:'🪆', date:'12 июня 2026', title:'Как рождается матрёшка', text:'Рассказываем весь путь — от липовой заготовки до последнего мазка кисти.' },
-    { icon:'🌲', date:'28 мая 2026', title:'Почему мы работаем с кедром', text:'Сибирский кедр — не просто дерево. Делимся, чем он особенный.' },
-    { icon:'🧵', date:'15 мая 2026', title:'Секреты льняной вышивки', text:'Традиционные забайкальские узоры и их значение.' },
-    { icon:'🎨', date:'2 мая 2026', title:'Хохлома: золото без золота', text:'Как красное и чёрное превращаются в тёплое золото.' },
-    { icon:'📦', date:'20 апреля 2026', title:'Как мы упаковываем заказы', text:'Чтобы изделие доехало до вас в целости и с настроением.' },
-    { icon:'👐', date:'8 апреля 2026', title:'Знакомьтесь: наши мастера', text:'Люди, которые создают «Матрёшку» каждый день.' }
+  const tips = [
+    {icon:'🧵',title:'Выбирайте ткань под задачу',text:'Для начала определитесь с изделием: платье, брюки или верхняя одежда. Сравните состав, плотность, пластичность и фактуру материалов.'},
+    {icon:'📏',title:'Учитывайте ширину полотна',text:'При расчёте расхода ткани обратите внимание на её ширину, направление рисунка, припуски и особенности выкройки.'},
+    {icon:'🔎',title:'Изучайте состав',text:'Состав подсказывает особенности материала, но комфорт и поведение ткани зависят также от переплетения и отделки. Смотрите характеристики конкретного товара.'},
+    {icon:'🧺',title:'Проверьте рекомендации по уходу',text:'Перед стиркой и утюжкой проверьте маркировку ткани. Если информации недостаточно, уточните у магазина и протестируйте обработку на небольшом образце.'}
   ];
   app.innerHTML = `
-    <div class="container page-head"><div class="breadcrumbs"><a href="#/" data-link>Главная</a> / Блог</div><h1>Блог мануфактуры</h1><p style="color:var(--ink-soft)">Новости, истории и заметки из мастерской</p></div>
+    <div class="container page-head"><div class="breadcrumbs"><a href="#/" data-link>Главная</a> / Советы</div><h1>Советы по выбору ткани</h1><p style="color:var(--ink-soft)">Полезные подсказки перед покупкой и пошивом</p></div>
     <div class="container section" style="padding-top:16px">
       <div class="blog-grid">
-        ${posts.map(p=>`<article class="blog-card"><div class="blog-card__art">${p.icon}</div><div class="blog-card__body"><span class="blog-card__date">${p.date}</span><h3>${p.title}</h3><p>${p.text}</p><button class="btn btn--link" style="padding-left:0;margin-top:8px" onclick="toast('Полная статья скоро появится :)')">Читать →</button></div></article>`).join('')}
+        ${tips.map(p=>`<article class="blog-card"><div class="blog-card__art">${p.icon}</div><div class="blog-card__body"><h3>${p.title}</h3><p>${p.text}</p></div></article>`).join('')}
       </div>
+      <p style="text-align:center;margin-top:24px"><a class="btn btn--primary" href="#/catalog">Подобрать ткань</a></p>
     </div>`;
 }
-
 // ============================================================
 //  СТРАНИЦА: АКЦИИ
 // ============================================================
@@ -1114,15 +1113,10 @@ function renderB2B() {
       <div class="contact-grid">
         <div class="info-block">
           <h2>Сотрудничество</h2>
-          <p>Мы рады работать с магазинами сувениров, эко-лавками, отелями, туристическими центрами и всеми, кто ценит настоящее ручное производство.</p>
-          <h3>Что предлагаем:</h3>
-          <ul>
-            <li>Специальные оптовые цены от 10 000 ₽</li>
-            <li>Стабильные поставки и брендирование</li>
-            <li>Индивидуальные партии под ваш запрос</li>
-            <li>Отсрочку платежа для постоянных партнёров</li>
-          </ul>
-          <p>Оставьте заявку — менеджер свяжется с вами в течение рабочего дня.</p>
+          <p>Обсуждаем поставки тканей и фурнитуры для ателье, мастерских, дизайнеров и других организаций. Расскажите, какие материалы и объём вас интересуют.</p>
+          <h3>Как обсудить сотрудничество</h3>
+          <p>Укажите интересующие ткани, объём и удобный способ связи. Наличие, цены, сроки и условия согласуются индивидуально.</p>
+          <p>Также можно позвонить нам: <a href="tel:+79143592767">+7 914 359-27-67</a>.</p>
         </div>
         <div class="info-block">
           <h3>Заявка на сотрудничество</h3>
@@ -1131,7 +1125,8 @@ function renderB2B() {
             <div class="form-row"><label>Компания</label><input name="company" placeholder="Название организации"></div>
             <div class="form-row"><label>Контактное лицо*</label><input name="name" required></div>
             <div class="form-row"><label>Телефон*</label><input name="phone" type="tel" placeholder="+7 914 000-00-00" required></div>
-            <div class="form-row"><label>Комментарий</label><textarea name="message" placeholder="Что вас интересует?"></textarea></div>
+            <div class="form-row"><label>Комментарий</label><textarea name="message" placeholder="Какие ткани и в каком количестве вас интересуют?" required minlength="4"></textarea></div>
+            <label class="checkbox-row consent-row"><input type="checkbox" name="consent" required><span>Согласен(на) на обработку данных из заявки согласно <a href="#/privacy" data-link>информации об обработке персональных данных</a></span></label>
             <button class="btn btn--primary btn--block btn--lg" type="submit">Отправить заявку</button>
           </form>
         </div>
@@ -1140,12 +1135,28 @@ function renderB2B() {
   $('#b2bForm').addEventListener('submit', async e => {
     e.preventDefault();
     const f = new FormData(e.target);
-    try { await api('/b2b', { method: 'POST', body: { company: f.get('company'), name: f.get('name'), phone: f.get('phone'), message: f.get('message') } });
+    try { await api('/b2b', { method: 'POST', body: { company: f.get('company'), name: f.get('name'), phone: f.get('phone'), message: f.get('message'), consent:f.get('consent')==='on' } });
       toast('Заявка отправлена! Мы свяжемся с вами.', 'success'); e.target.reset(); }
     catch (err) { const el=$('#b2bErr'); el.textContent=err.message; el.hidden=false; }
   });
 }
 
+// ============================================================
+//  ДОСТАВКА И ОПЛАТА: информация для покупателей и эквайринга
+// ============================================================
+function renderDeliveryPayment() {
+  app.innerHTML = `
+    <div class="container page-head"><div class="breadcrumbs"><a href="#/" data-link>Главная</a> / Доставка и оплата</div><h1>Доставка и оплата</h1></div>
+    <div class="container section" style="padding-top:16px"><div class="info-block" style="max-width:900px">
+      <h2>Получение заказа</h2>
+      <p><b>Самовывоз:</b> г. Чита, ул. Бутина, 44, помещение 1. Перед поездкой уточните наличие товара и режим работы.</p>
+      <p><b>Доставка:</b> возможность отправки Почтой России или СДЭК, стоимость и сроки уточняются при согласовании заказа. Доставка не включена в цену товара на карточке.</p>
+      <h2>Оплата</h2>
+      <p>Точная сумма, способ и момент оплаты подтверждаются магазином перед покупкой. Не переводите деньги на незнакомые реквизиты и не передавайте данные карты по телефону или в сообщениях.</p>
+      <p>Для вопросов о выборе товара, оплате или доставке позвоните <a href="tel:+79143592767">+7 914 359-27-67</a>.</p>
+      <p><a class="btn btn--primary" href="#/catalog">Выбрать ткани</a> <a class="btn btn--ghost" href="#/returns">Возврат и обмен</a></p>
+    </div></div>`;
+}
 // ============================================================
 //  СТРАНИЦА: ВОЗВРАТ И ГАРАНТИЯ
 // ============================================================
