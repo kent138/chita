@@ -51,7 +51,57 @@ if(process.env.VERCEL_ENV==='preview'){
     const result=await Promise.all(origins.map(async origin=>({
       origin,checks:await Promise.all(paths.map(p=>check(origin,p)))
     })));
-    res.json({checks:result});
+    // Read-only complete catalogue and authorization smoke checks.
+    const deep=async()=>{
+      const origin=origins[0],fetchPublic=async p=>{
+        const r=await fetch(origin+p,{signal:AbortSignal.timeout(11000)});
+        if(!r.ok)throw new Error(p+': HTTP '+r.status);
+        return r.json();
+      };
+      try{
+        const pages=await Promise.all([1,2,3].map(p=>fetchPublic('/api/products?limit=48&page='+p)));
+        const items=pages.flatMap(x=>x.items||[]);
+        const normalized=new Map(),dupes=[];
+        for(const p of items){
+          const n=String(p.name||'').toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,'');
+          if(normalized.has(n))dupes.push([normalized.get(n),p.id]);
+          else normalized.set(n,p.id);
+        }
+        const bad=items.filter(p=>!p.id||!p.name||!Number.isFinite(Number(p.price))||Number(p.price)<=0||
+          !Number.isFinite(Number(p.stock))||Number(p.stock)<0||!Array.isArray(p.images)||!p.images.length);
+        const picks=[items[0],items[Math.floor(items.length/2)],items[items.length-1]].filter(Boolean);
+        const imageChecks=await Promise.all(picks.map(async p=>{
+          const url=p.images?.[0]||'';
+          if(!url.startsWith('/api/media/'))return {id:p.id,status:'nonlocal-image'};
+          try{
+            const r=await fetch(origin+url,{signal:AbortSignal.timeout(11000)});
+            const bytes=(await r.arrayBuffer()).byteLength;
+            return {id:p.id,http:r.status,mediaType:r.headers.get('content-type'),bytes};
+          }catch(e){return {id:p.id,error:String(e.message).slice(0,100)}}
+        }));
+        const p=picks[0];
+        let detail;
+        try{
+          const r=await fetch(origin+'/api/products/'+encodeURIComponent(p.slug),{
+            signal:AbortSignal.timeout(11000)});
+          const d=await r.json();
+          detail={http:r.status,nameMatches:d.product?.name===p.name,relatedCount:d.related?.length,
+            reviewsCount:d.reviews?.length};
+        }catch(e){detail={error:String(e.message).slice(0,100)}}
+        const anonymousChecks=await Promise.all(['/api/auth/me','/api/admin/orders'].map(async p=>{
+          const r=await fetch(origin+p,{signal:AbortSignal.timeout(11000)});
+          return {path:p,http:r.status,cacheControl:r.headers.get('cache-control')};
+        }));
+        const facets=await fetchPublic('/api/products/facets');
+        const materials=facets.materials||[];
+        return {pageTotals:pages.map(x=>({total:x.total,page:x.page,itemCount:x.items?.length})),
+          countedItems:items.length,duplicateNameIds:dupes.slice(0,15),invalidItems:bad.slice(0,15).map(p=>p.id),
+          imageChecks,detail,anonymousChecks,
+          materialCount:materials.length,viscose:materials.filter(m=>/вискоз/i.test(String(m)))};
+      }catch(e){return {error:String(e.message).slice(0,160)}}
+    };
+    const deepResult=await deep();
+    res.json({checks:result,deep:deepResult});
   });
 }
 app.use(express.static(path.join(__dirname,'public'),{
