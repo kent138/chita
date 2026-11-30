@@ -178,8 +178,8 @@ function authModal(tab = 'login') {
       <div class="local-profile-intro">
         <div class="local-profile-intro__icon">♥</div>
         <h2>Регистрация на всех устройствах</h2>
-        <p>Мы подключаем общую защищённую базу покупателей в России. После подключения можно будет зарегистрироваться один раз и входить с любого телефона или компьютера.</p>
-        <p>Пока вход временно недоступен. Корзина и избранное работают без аккаунта и сохраняются в этом браузере.</p>
+        <p>Мы подключаем общую защищённую базу покупателей в России. Для регистрации и синхронизации аккаунта требуется соединение с сервисом покупателей.</p>
+        <p>Вы можете пользоваться каталогом, корзиной и избранным на этом устройстве.</p>
         <div class="local-profile-intro__actions">
           <button class="btn btn--primary" id="openGuestProfile">Мои лайки</button>
           <button class="btn btn--ghost" id="openGuestCart">Моя корзина</button>
@@ -595,7 +595,7 @@ function renderCart(){
     <div class="cart-total"><span>Итого:</span> <b>${money(cartTotal())}</b></div>
     ${Shop.acceptingOrders
       ?'<button class="btn btn--primary btn--block btn--lg" onclick="navigate(\'#/checkout\');closeCart()">Оформить заказ</button>'
-      :'<p class="cart-note">Товары сохранены на этом устройстве. Оформление онлайн-заказов пока не подключено.</p><a class="btn btn--primary btn--block" href="tel:+79143592767">Связаться с магазином</a>'}
+      :'<p class="cart-note">Хотите приобрести выбранные ткани? Позвоните нам, чтобы уточнить наличие, способ получения и условия оплаты.</p><a class="btn btn--primary btn--block" href="tel:+79143592767">Связаться с магазином</a>'}
     <button class="btn btn--ghost btn--block" onclick="navigate('#/catalog');closeCart()">Продолжить выбор</button>`;
 }
 
@@ -669,7 +669,6 @@ const routes = [
   { re: /^\/sale$/,             render: renderSale },
   { re: /^\/b2b$/,              render: renderB2B },
   { re: /^\/returns$/,          render: renderReturns },
-  { re: /^\/privacy$/,          render: renderPrivacy },
   { re: /^\/privacy$/,          render: renderPrivacy },
   { re: /^\/account$/,          render: renderAccount }
 ];
@@ -869,9 +868,9 @@ async function renderProduct(slug) {
           <div class="product__price">${money(p.price)}</div>
           <div class="product__stock" style="color:${inStock?'var(--green)':'var(--hohloma)'}">${inStock?'✓ В наличии ('+p.stock+' шт.)':'Нет в наличии'}</div>
           <div class="product__actions">
-            ${Shop.acceptingOrders?'':'<span class="v2-purchase-note">Добавляйте понравившиеся товары в корзину. Оформление онлайн-заказов пока недоступно.</span>'}
+            ${Shop.acceptingOrders?'':'<span class="v2-purchase-note">Поможем с выбором ткани и условиями покупки по телефону.</span>'}
             <button class="btn btn--primary" id="addCartBtn" ${inStock?'':'disabled'}>В корзину</button>
-            <button class="btn btn--ghost" id="buyNowBtn" ${inStock?'':'disabled'}>Купить сейчас</button>
+            <button class="btn btn--ghost" id="buyNowBtn" ${inStock?'':'disabled'}>${Shop.acceptingOrders?'Купить сейчас':'Заказать по телефону'}</button>
             
             <button type="button" class="btn btn--ghost card__fav ${State.favorites.includes(p.id)?'active':''}" data-fav="${p.id}" aria-pressed="${State.favorites.includes(p.id)}" aria-label="Добавить или убрать из избранного" onclick="toggleFav(${p.id})" style="width:auto">♥</button>
           </div>
@@ -894,7 +893,7 @@ async function renderProduct(slug) {
         <div id="reviewsList">
           ${reviews.length?reviews.map(r=>`<div class="review" style="margin-bottom:14px"><div class="review__stars">${'★'.repeat(r.rating)}</div><p class="review__text">${esc(r.text)}</p><div class="review__author">${esc(r.author_name)}</div></div>`).join(''):'<p class="empty">Пока нет отзывов. Будьте первым!</p>'}
         </div>
-        <p class="v2-purchase-note">Отзывы можно будет оставлять после запуска продаж.</p>
+        <p class="v2-purchase-note">Отзывы публикуются после проверки магазином.</p>
         <form id="reviewForm" class="v2-review-form" style="margin-top:12px">
           <label>Ваша оценка <select name="rating"><option value="5">5 ★</option><option value="4">4 ★</option><option value="3">3 ★</option><option value="2">2 ★</option><option value="1">1 ★</option></select></label>
           <div class="form-row"><label>Отзыв о покупке</label><textarea name="text" placeholder="Поделитесь впечатлением" required minlength="5"></textarea></div>
@@ -904,7 +903,7 @@ async function renderProduct(slug) {
     </div>`;
 
   $('#addCartBtn')?.addEventListener('click', () => addToCart(p));
-  $('#buyNowBtn')?.addEventListener('click', () => { addToCart(p); navigate('#/checkout'); });
+  $('#buyNowBtn')?.addEventListener('click', () => { if(Shop.acceptingOrders){addToCart(p);navigate('#/checkout');} else {window.location.href='tel:+79143592767';} });
   $('#reviewForm')?.addEventListener('submit', async e => {
     e.preventDefault();
     if (!State.token) { authModal('login'); return; }
@@ -922,7 +921,7 @@ async function renderProduct(slug) {
 //  СТРАНИЦА: ОФОРМЛЕНИЕ ЗАКАЗА
 // ============================================================
 async function renderCheckout() {
-  if (!Shop.acceptingOrders) { app.innerHTML='<div class="container section"><div class="empty">Оформление заказов пока не включено. Каталог доступен для просмотра.</div></div>'; return; }
+  if (!Shop.acceptingOrders) { app.innerHTML='<div class="container section"><div class="info-block" style="max-width:760px;margin:auto"><h1>Поможем оформить покупку</h1><p>Выберите товары в каталоге и свяжитесь с магазином: подскажем наличие, условия оплаты и способы доставки.</p><p><a class="btn btn--primary" href="tel:+79143592767">Позвонить в магазин</a> <a class="btn btn--ghost" href="#/catalog">Вернуться в каталог</a></p></div></div>'; return; }
   if (State.cart.length === 0) {
     app.innerHTML = `<div class="container section"><div class="empty">Корзина пуста.<br><button class="btn btn--primary" style="margin-top:16px" onclick="navigate('#/catalog')">В каталог</button></div></div>`;
     return;
@@ -951,7 +950,7 @@ async function renderCheckout() {
             <h3>Оплата</h3>
             <label class="radio-card"><input type="radio" name="payment" value="При получении" checked><span><b>При получении</b><small>Согласуйте условия оплаты с магазином при подтверждении заказа</small></span></label>
             <label class="radio-card"><input type="radio" name="payment" value="Согласовать с магазином"><span><b>Согласовать с магазином</b><small>Менеджер свяжется с вами после оформления заказа</small></span></label>
-            <p class="form-hint">Онлайн-оплата картой и СБП пока не подключены. Не отправляйте платёж до подтверждения магазина.</p>
+            <p class="form-hint">Способ оплаты согласуется при подтверждении заказа. До согласования с магазином не переводите деньги.</p>
           </div>
 
           <div class="info-block">
@@ -966,7 +965,7 @@ async function renderCheckout() {
           <h3>Ваш заказ</h3>
           <div id="checkoutItems"></div>
           <div class="cart-total" style="margin-top:16px"><span>Стоимость товаров:</span> <b id="checkoutTotal">${money(cartTotal())}</b></div>
-          <p class="form-hint">Стоимость и сроки доставки согласуются с магазином до оплаты. Онлайн-оплата не подключена.</p>
+          <p class="form-hint">Стоимость товаров указана без доставки. Сроки, стоимость доставки и расчёт подтверждаются магазином.</p>
           <button class="btn btn--primary btn--block btn--lg" id="placeOrderBtn">Отправить заказ</button>
           <p class="form-hint" style="text-align:center">Отправка заявки не означает проведение платежа.</p>
         </aside>
@@ -1024,24 +1023,6 @@ async function renderCheckout() {
   });
 }
 
-function renderPrivacy() {
-  const seller=Shop.seller;
-  const name=seller?.name||'Данные продавца не заполнены';
-  const address=seller?.address||'Юридический адрес не заполнен';
-  const contact=seller?.contact||'Контакт для обращений не заполнен';
-  const ogrn=seller?.ogrn||'ОГРН / ОГРНИП не указан';
-  app.innerHTML='<div class="container page-head"><h1>Обработка персональных данных</h1></div>'+
-    '<div class="container section"><div class="info-block" style="max-width:860px">'+
-    (!seller?'<p class="form-error">Магазин готовится к запуску. Реквизиты продавца ещё не заполнены, регистрация и оформление заказов отключены.</p>':'')+
-    '<h3>Сведения об операторе</h3><p>'+esc(name)+' · '+esc(ogrn)+'</p><p>'+esc(address)+'</p>'+
-    '<p>Контакт по вопросам обработки данных: '+esc(contact)+'</p>'+
-    '<h3>Какие сведения собираются</h3><p>При оформлении заказа: имя, телефон, адрес доставки, состав заказа, комментарий. При регистрации: имя, телефон, защищённый хеш пароля, избранное и история заказов.</p>'+
-    '<h3>Цели использования</h3><p>Создание личного кабинета, оформление и сопровождение заказов, связь по вопросам доставки и исполнения обязательств. Данные не публикуются в каталоге.</p>'+
-    '<h3>Обращения и удаление данных</h3><p>Для запроса доступа, исправления или удаления данных обратитесь к оператору по указанному контакту. Данные, которые требуется хранить по закону, могут сохраняться в установленные законом сроки.</p>'+
-    '<h3>Важная информация</h3><p>Перед запуском продаж оператор должен утвердить полную политику и проверить соответствие хранения и обработки данных применимому законодательству.</p>'+
-    '</div></div>';
-}
-
 // ============================================================
 //  СТРАНИЦА: О НАС
 // ============================================================
@@ -1052,7 +1033,7 @@ function renderAbout() {
       <div class="info-block">
         <h2>Ткани и фурнитура в Чите</h2>
         <p>«Матрёшка» — магазин тканей и фурнитуры по адресу г. Чита, ул. Бутина, 44, помещение 1.</p>
-        <p>В каталоге можно посмотреть фотографии тканей, узнать их состав, цену и наличие. Мы сохраняем ассортимент и переносим его в новую, более быструю версию сайта.</p>
+        <p>В каталоге можно посмотреть фотографии тканей, узнать их состав, цену и наличие. В нашем каталоге удобно изучать ассортимент, сравнивать характеристики и выбирать ткани для шитья.</p>
       </div>
       <div class="features" style="margin-top:30px">
         <div class="feature"><div class="feature__icon">🧵</div><h3>Каталог тканей</h3><p>Фотографии, состав и цена каждого товара.</p></div>
@@ -1076,7 +1057,7 @@ function renderContacts() {
           <h2>Магазин тканей «Матрёшка»</h2>
           <h3>📍 Адрес</h3><p>г. Чита, ул. Бутина, 44, помещение 1</p>
           <h3>📞 Телефон</h3><p><a href="tel:+79143592767" style="color:var(--terra);font-weight:700;font-size:20px">+7 914 359-27-67</a></p>
-          <p>Уточните по телефону наличие, цены, режим работы и возможность самовывоза. Оформление заказов через сайт пока отключено.</p>
+          <p>Уточните по телефону наличие, характеристики тканей, условия покупки и возможность самовывоза. Мы поможем выбрать подходящий материал.</p>
           <p><a class="btn btn--primary" href="#/catalog">Открыть каталог</a></p>
         </div>
         <div class="map-embed">
@@ -1191,7 +1172,7 @@ function renderPrivacy() {
       <p>При регистрации и заказе могут обрабатываться имя, телефон, адрес доставки, состав заказов и данные учётной записи. Данные необходимы для подтверждения заказа, связи с покупателем, доставки, истории покупок и защиты учётных записей.</p>
       <h2>Обращения по данным</h2>
       <p>Для запроса доступа, уточнения или удаления персональных данных обратитесь по указанному контакту. Отдельные сведения о заказах могут храниться в случаях, предусмотренных законодательством.</p>
-      <p class="form-hint">Этот раздел требует проверки и утверждения владельцем магазина до публичного запуска приёма заказов.</p>
+      <p class="form-hint">По вопросам обработки персональных данных обращайтесь по указанному контакту.</p>
     </div></div>`;
 }
 
@@ -1883,7 +1864,7 @@ async function initializeShop(){
     Shop.cloudAccountsEnabled=!!cfg.cloudAccountsEnabled;
     Shop.cloudAccountApiBase=String(cfg.cloudAccountApiBase||'');
     Shop.seller=cfg.seller||null;
-    document.body.classList.toggle('v2-preview',!Shop.acceptingOrders);
+    document.body.classList.add('shop-theme');
     const adminReady=Shop.databaseReady&&Shop.adminConfigured;
     $('#menuEditCatalog').hidden=false;
     $('#menuEditCatalog').textContent=adminReady?'✎ Редактировать каталог':'👁 Просмотр товаров';
@@ -1928,7 +1909,7 @@ async function initializeShop(){
     }
   }catch(err){
     console.warn('Магазин ещё не настроен:',err.message);
-    document.body.classList.add('v2-preview');
+    document.body.classList.add('shop-theme');
   }
 }
 
