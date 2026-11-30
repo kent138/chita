@@ -1176,7 +1176,8 @@ function renderPrivacy() {
     <div class="container page-head"><div class="breadcrumbs"><a href="#/" data-link>Главная</a> / Конфиденциальность</div><h1>Обработка персональных данных</h1></div>
     <div class="container section" style="padding-top:16px"><div class="info-block">
       <p><b>Оператор:</b> ${esc(s.name||'Реквизиты продавца будут указаны перед запуском приёма заказов')}.</p>
-      <p><b>ИНН или ОГРН/ОГРНИП:</b> ${esc(s.inn||s.ogrn||'Будет указан до запуска')}.</p>
+      ${s.inn?`<p><b>ИНН:</b> ${esc(s.inn)}</p>`:''}
+      ${s.ogrn?`<p><b>ОГРН/ОГРНИП:</b> ${esc(s.ogrn)}</p>`:''}
       <p><b>Юридический адрес:</b> ${esc(s.address||'Будет указан до запуска')}.</p>
       <p><b>Контакт:</b> ${esc(s.contact||'+7 914 359-27-67')}.</p>
       <h2>Какие данные используются</h2>
@@ -1875,6 +1876,18 @@ async function initializeShop(){
     Shop.cloudAccountsEnabled=!!cfg.cloudAccountsEnabled;
     Shop.cloudAccountApiBase=String(cfg.cloudAccountApiBase||'');
     Shop.seller=cfg.seller||null;
+    // Show only legal details supplied by the merchant settings.
+    const legalFooter=$('#sellerLegal');
+    if(legalFooter){
+      legalFooter.hidden=!Shop.seller;
+      if(Shop.seller){
+        const seller=Shop.seller;
+        legalFooter.textContent=[
+          seller.name,seller.inn?'ИНН '+seller.inn:'',
+          seller.ogrn?'ОГРН/ОГРНИП '+seller.ogrn:''
+        ].filter(Boolean).join(' · ');
+      }
+    }
     document.body.classList.add('shop-theme');
     const adminReady=Shop.databaseReady&&Shop.adminConfigured;
     $('#menuEditCatalog').hidden=false;
