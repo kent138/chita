@@ -11,6 +11,49 @@ app.use((req,res,next)=>{
   res.setHeader('Permissions-Policy','camera=(),microphone=(),geolocation=()');
   next();
 });
+// Independent read-only diagnostic on a preview deploy only; never installed on DADA.
+if(process.env.VERCEL_ENV==='preview'){
+  app.get('/api/diagnostics/live-public-20261130',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const origins=['https://matreshka-chita.ru','https://chita-5949ba.apps.dada-tuda.ru'];
+    const paths=['/','/api/config','/api/products?limit=1&page=1','/api/products/facets','/js/app.js'];
+    const check=async(origin,p)=>{
+      const url=origin+p;
+      try{
+        const r=await fetch(url,{signal:AbortSignal.timeout(11000),redirect:'follow'});
+        const txt=await r.text();
+        const info={path:p,status:r.status,finalHost:new URL(r.url).host,bytes:txt.length};
+        if(p==='/')info.newDeliveryLink=txt.includes('href="#/delivery"');
+        if(p==='/js/app.js')info.newApp=txt.includes('Советы по выбору ткани')&&txt.includes('Заказать по телефону');
+        if(p==='/api/config'){
+          try{
+            const x=JSON.parse(txt);
+            Object.assign(info,{databaseReady:x.databaseReady,customerAccountsEnabled:x.customerAccountsEnabled,
+              acceptingOrders:x.acceptingOrders,paymentsOnline:x.paymentsOnline,sellerReady:x.sellerReady});
+          }catch{info.parse='bad-json'}
+        }
+        if(p.startsWith('/api/products?')){
+          try{
+            const x=JSON.parse(txt);
+            info.total=x.total;info.sample=Array.isArray(x.items)&&x.items.length?{
+              id:x.items[0].id,name:x.items[0].name,
+              imageUrl:x.items[0].images?.[0]?.startsWith('/api/media/')?'internal-media':'other-or-missing',
+              imagePath:x.items[0].images?.[0]?.startsWith('/api/media/')?x.items[0].images[0]:null
+            }:null;
+          }catch{info.parse='bad-json'}
+        }
+        if(p==='/api/products/facets'){
+          try{const x=JSON.parse(txt);info.facetKeys=Object.keys(x).slice(0,12)}catch{info.parse='bad-json'}
+        }
+        return info;
+      }catch(e){return {path:p,error:e?.cause?.code||e?.name||'network-error',message:String(e?.message||'').slice(0,100)}}
+    };
+    const result=await Promise.all(origins.map(async origin=>({
+      origin,checks:await Promise.all(paths.map(p=>check(origin,p)))
+    })));
+    res.json({checks:result});
+  });
+}
 app.use(express.static(path.join(__dirname,'public'),{
   maxAge:'1h',
   setHeaders(res,p){if(/\.html$|\/js\/app\.js$/.test(p))res.setHeader('Cache-Control','no-cache');}
