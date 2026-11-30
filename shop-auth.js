@@ -15,11 +15,14 @@ function cookieValue(req,name){
   if(!part)return null;
   try{return decodeURIComponent(part.slice(name.length+1));}catch{return null;}
 }
+// DADA terminates HTTPS at its proxy and may not set NODE_ENV.
+// Session cookies must remain Secure unless this is explicitly local development.
+const secureSessionCookies=()=>!['development','test'].includes(process.env.NODE_ENV);
 function setCookie(res,name,value,age){
-  res.cookie(name,value,{httpOnly:true,secure:process.env.NODE_ENV==='production'||!!process.env.VERCEL,
+  res.cookie(name,value,{httpOnly:true,secure:secureSessionCookies(),
     sameSite:'lax',path:'/',maxAge:age});
 }
-function clearCookie(res,name){res.clearCookie(name,{httpOnly:true,secure:process.env.NODE_ENV==='production'||!!process.env.VERCEL,sameSite:'lax',path:'/'});}
+function clearCookie(res,name){res.clearCookie(name,{httpOnly:true,secure:secureSessionCookies(),sameSite:'lax',path:'/'});}
 function issueUser(res,user){
   setCookie(res,USER_COOKIE,jwt.sign({id:Number(user.id),kind:'user'},secret(),{expiresIn:'14d'}),14*86400*1000);
 }
@@ -197,7 +200,7 @@ function register(app){
   }));
   app.post('/api/admin/login',wrap(async(req,res)=>{
     const expected=String(process.env.ADMIN_PASSWORD||'');
-    if(expected.length<12)throw error('Пароль администратора должен содержать минимум 12 символов. Обновите ADMIN_PASSWORD в Vercel.',503);
+    if(expected.length<12)throw error('Пароль администратора должен содержать минимум 12 символов. Проверьте ADMIN_PASSWORD в настройках сервера.',503);
     const key=clientId(req,'admin');
     const actual=String(req.body?.password||'');
     const a=Buffer.from(expected),b=Buffer.from(actual);
