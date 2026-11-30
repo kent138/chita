@@ -177,8 +177,8 @@ function authModal(tab = 'login') {
     openModal(`
       <div class="local-profile-intro">
         <div class="local-profile-intro__icon">♥</div>
-        <h2>Регистрация на всех устройствах</h2>
-        <p>Мы подключаем общую защищённую базу покупателей в России. Для регистрации и синхронизации аккаунта требуется соединение с сервисом покупателей.</p>
+        <h2>Вход в личный кабинет</h2>
+        <p>Не удалось связаться с сервисом аккаунтов. Обновите страницу и попробуйте ещё раз.</p>
         <p>Вы можете пользоваться каталогом, корзиной и избранным на этом устройстве.</p>
         <div class="local-profile-intro__actions">
           <button class="btn btn--primary" id="openGuestProfile">Мои лайки</button>
@@ -1211,7 +1211,7 @@ async function renderAccount(_m, params) {
           ${realBuyer?`<button data-tab="address" class="${tab==='address'?'active':''}">📍 Адреса доставки</button>`:''}
         </nav>
         <div id="accountBody"></div>
-        ${Shop.cloudAccountsEnabled&&signedIn?'<p class="local-profile-hint">Аккаунт подключён к серверу: корзина и избранное доступны после входа с другого телефона.</p>':signedIn?'':`<p class="local-profile-hint">${localSignedIn?'Вы вошли в локальный профиль.':'Можно создать локальный профиль через кнопку «Регистрация» вверху сайта.'} Корзина и избранное сохраняются только на этом устройстве. Войти с другого телефона пока нельзя.</p>`}
+        ${Shop.cloudAccountsEnabled&&signedIn?'<p class="local-profile-hint">Аккаунт подключён к серверу: корзина и избранное доступны после входа с другого телефона.</p>':signedIn?'':`<p class="local-profile-hint">${localSignedIn?'Вы используете локальный профиль.':'Без входа в аккаунт'} корзина и избранное сохраняются только в этом браузере.</p>`}
       </div>
     </div>`;
   $$('.account__nav button').forEach(b => b.addEventListener('click', () => navigate('#/account?tab=' + b.dataset.tab)));
@@ -1507,7 +1507,7 @@ async function openCatalogReadOnly(){
   let page=1,serial=0;
   openModal(`
     <h2>👁 Просмотр товаров</h2>
-    <p style="color:var(--ink-soft)">Все товары доступны для просмотра. Изменение цен, фотографий и остатков пока отключено, поскольку к новой версии не подключена отдельная база PostgreSQL.</p>
+    <p style="color:var(--ink-soft)">Редактирование каталога недоступно без подключения к серверу магазина. Обновите страницу и проверьте соединение.</p>
     <div class="admin-toolbar">
       <span class="catalog__count" id="v2ReadOnlyCount">Загрузка товаров…</span>
       <input id="v2ReadOnlySearch" type="search" placeholder="Найти товар…" aria-label="Поиск по товарам">
