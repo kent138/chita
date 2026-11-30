@@ -142,6 +142,7 @@ function register(app){
       const b=req.body||{};
       const name=safeText(b.name,120),phone=safeText(b.phone,24);
       const email=safeText(b.email,255),message=safeText(b.message,3000),company=safeText(b.company,255);
+      if(type==='b2b' && b.consent!==true)throw error('Подтвердите согласие на обработку данных заявки');
       if(type==='subscribe'? !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email):name.length<2|| (type==='b2b'?phone.length<10:message.length<4))
         throw error('Проверьте обязательные поля');
       await pool.query('INSERT INTO shop_requests(type,name,phone,email,message,company) VALUES($1,$2,$3,$4,$5,$6)',[type,name,phone,email,message,company]);
