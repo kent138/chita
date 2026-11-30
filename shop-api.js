@@ -57,6 +57,11 @@ function register(app){
     }
     next();
   });
+  // Keep private shopper and administrator responses out of intermediary caches.
+  app.use(['/api/auth','/api/admin','/api/orders','/api/b2b','/api/feedback','/api/subscribe'],(req,res,next)=>{
+    res.set('Cache-Control','no-store');
+    next();
+  });
   app.get('/api/config',async(req,res)=>{
     try{
       await ready();
