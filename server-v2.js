@@ -69,6 +69,21 @@ if(process.env.VERCEL_ENV==='preview'){
         }
         const bad=items.filter(p=>!p.id||!p.name||!Number.isFinite(Number(p.price))||Number(p.price)<=0||
           !Number.isFinite(Number(p.stock))||Number(p.stock)<0||!Array.isArray(p.images)||!p.images.length);
+        const imageHosts={};
+        for(const p of items){
+          let key='missing';
+          const src=p.images?.[0]||'';
+          if(src.startsWith('/api/media/'))key='DADA PostgreSQL media';
+          else if(src.startsWith('data:'))key='inline data';
+          else if(src.startsWith('https://')||src.startsWith('http://')){
+            try{key=new URL(src).hostname}catch{key='bad-url'}
+          }else if(src)key='relative';
+          imageHosts[key]=(imageHosts[key]||0)+1;
+        }
+        const nameDuplicates=dupes.slice(0,15).map(([first,second])=>{
+          const match=items.find(p=>p.id===second);
+          return {first,second,name:match?.name};
+        });
         const picks=[items[0],items[Math.floor(items.length/2)],items[items.length-1]].filter(Boolean);
         const imageChecks=await Promise.all(picks.map(async p=>{
           const url=p.images?.[0]||'';
@@ -95,7 +110,7 @@ if(process.env.VERCEL_ENV==='preview'){
         const facets=await fetchPublic('/api/products/facets');
         const materials=facets.materials||[];
         return {pageTotals:pages.map(x=>({total:x.total,page:x.page,itemCount:x.items?.length})),
-          countedItems:items.length,duplicateNameIds:dupes.slice(0,15),invalidItems:bad.slice(0,15).map(p=>p.id),
+          countedItems:items.length,duplicateNameIds:nameDuplicates,invalidItems:bad.slice(0,15).map(p=>p.id),imageHosts,
           imageChecks,detail,anonymousChecks,
           materialCount:materials.length,viscose:materials.filter(m=>/вискоз/i.test(String(m)))};
       }catch(e){return {error:String(e.message).slice(0,160)}}
