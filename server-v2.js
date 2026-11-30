@@ -94,6 +94,19 @@ if(process.env.VERCEL_ENV==='preview'){
             return {id:p.id,http:r.status,mediaType:r.headers.get('content-type'),bytes};
           }catch(e){return {id:p.id,error:String(e.message).slice(0,100)}}
         }));
+        const externalPicks=items.filter(p=>{
+          try{return new URL(p.images?.[0]||'').hostname==='ex0ufy6krlzqklgl.public.blob.vercel-storage.com'}
+          catch{return false}
+        });
+        const selected=[externalPicks[0],externalPicks[Math.floor(externalPicks.length/2)],externalPicks[externalPicks.length-1]]
+          .filter(Boolean);
+        const externalChecks=await Promise.all(selected.map(async p=>{
+          try{
+            const r=await fetch(p.images[0],{signal:AbortSignal.timeout(11000),redirect:'follow'});
+            const bytes=(await r.arrayBuffer()).byteLength;
+            return {id:p.id,http:r.status,type:r.headers.get('content-type'),bytes};
+          }catch(e){return {id:p.id,error:String(e.message).slice(0,100)}}
+        }));
         const p=picks[0];
         let detail;
         try{
@@ -111,7 +124,7 @@ if(process.env.VERCEL_ENV==='preview'){
         const materials=facets.materials||[];
         return {pageTotals:pages.map(x=>({total:x.total,page:x.page,itemCount:x.items?.length})),
           countedItems:items.length,duplicateNameIds:nameDuplicates,invalidItems:bad.slice(0,15).map(p=>p.id),imageHosts,
-          imageChecks,detail,anonymousChecks,
+          imageChecks,externalChecks,detail,anonymousChecks,
           materialCount:materials.length,viscose:materials.filter(m=>/вискоз/i.test(String(m)))};
       }catch(e){return {error:String(e.message).slice(0,160)}}
     };
