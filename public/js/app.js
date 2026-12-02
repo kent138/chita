@@ -935,7 +935,7 @@ async function renderCheckout() {
           ${State.cart.map(i=>`<div class="checkout-pending__item"><span>${esc(i.name)} × ${i.quantity}</span><b>${money(i.price*i.quantity)}</b></div>`).join('')}
           <div class="cart-total" style="margin-top:20px"><span>Стоимость товаров:</span><b>${money(cartTotal())}</b></div>
           <div class="cart-actions">
-            <button type="button" class="btn btn--primary btn--block btn--lg" disabled>Оплатить через Альфа-Банк</button>
+            <button type="button" class="btn btn--primary btn--block btn--lg" disabled>Оплатить</button>
             <p class="form-hint" role="status">Онлайн-оплата недоступна. Выбранные товары останутся в корзине.</p>
             <button type="button" class="btn btn--ghost btn--block" onclick="openCart()">Вернуться в корзину</button>
           </div>
