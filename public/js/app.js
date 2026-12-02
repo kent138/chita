@@ -593,10 +593,10 @@ function renderCart(){
     </div>`).join('');
   foot.innerHTML=`
     <div class="cart-total"><span>Итого:</span> <b>${money(cartTotal())}</b></div>
-    ${Shop.acceptingOrders
-      ?'<button class="btn btn--primary btn--block btn--lg" onclick="navigate(\'#/checkout\');closeCart()">Оформить заказ</button>'
-      :'<p class="cart-note">Хотите приобрести выбранные ткани? Позвоните нам, чтобы уточнить наличие, способ получения и условия оплаты.</p><a class="btn btn--primary btn--block" href="tel:+79143592767">Связаться с магазином</a>'}
-    <button class="btn btn--ghost btn--block" onclick="navigate('#/catalog');closeCart()">Продолжить выбор</button>`;
+    <div class="cart-actions">
+      <button type="button" class="btn btn--primary btn--block btn--lg" onclick="closeCart();navigate('#/checkout')">Купить</button>
+      <button type="button" class="btn btn--ghost btn--block btn--lg" onclick="closeCart();navigate('#/catalog')">Продолжить выбор</button>
+    </div>`;
 }
 
 // ============================================================
@@ -922,9 +922,25 @@ async function renderProduct(slug) {
 //  СТРАНИЦА: ОФОРМЛЕНИЕ ЗАКАЗА
 // ============================================================
 async function renderCheckout() {
-  if (!Shop.acceptingOrders) { app.innerHTML='<div class="container section"><div class="info-block" style="max-width:760px;margin:auto"><h1>Поможем оформить покупку</h1><p>Выберите товары в каталоге и свяжитесь с магазином: подскажем наличие, условия оплаты и способы доставки.</p><p><a class="btn btn--primary" href="tel:+79143592767">Позвонить в магазин</a> <a class="btn btn--ghost" href="#/catalog">Вернуться в каталог</a></p></div></div>'; return; }
   if (State.cart.length === 0) {
     app.innerHTML = `<div class="container section"><div class="empty">Корзина пуста.<br><button class="btn btn--primary" style="margin-top:16px" onclick="navigate('#/catalog')">В каталог</button></div></div>`;
+    return;
+  }
+  if (!Shop.acceptingOrders) {
+    app.innerHTML = `
+      <div class="container page-head"><h1>Оформление заказа</h1></div>
+      <div class="container section" style="padding-top:16px">
+        <div class="info-block checkout-pending" style="max-width:760px;margin:auto">
+          <h2>Ваш заказ</h2>
+          ${State.cart.map(i=>`<div class="checkout-pending__item"><span>${esc(i.name)} × ${i.quantity}</span><b>${money(i.price*i.quantity)}</b></div>`).join('')}
+          <div class="cart-total" style="margin-top:20px"><span>Стоимость товаров:</span><b>${money(cartTotal())}</b></div>
+          <div class="cart-actions">
+            <button type="button" class="btn btn--primary btn--block btn--lg" disabled>Оплатить через Альфа-Банк</button>
+            <p class="form-hint" role="status">Онлайн-оплата недоступна. Выбранные товары останутся в корзине.</p>
+            <button type="button" class="btn btn--ghost btn--block" onclick="openCart()">Вернуться в корзину</button>
+          </div>
+        </div>
+      </div>`;
     return;
   }
   const u = State.user || {};
