@@ -120,11 +120,21 @@ if(process.env.VERCEL_ENV==='preview'){
           const r=await fetch(origin+p,{signal:AbortSignal.timeout(11000)});
           return {path:p,http:r.status,cacheControl:r.headers.get('cache-control')};
         }));
+        const cfg=await fetchPublic('/api/config');
+        const seller=cfg.seller||{};
+        const legal={name:!!String(seller.name||'').trim(),innDigits:String(seller.inn||'').replace(/\D/g,'').length,ogrnDigits:String(seller.ogrn||'').replace(/\D/g,'').length,address:!!String(seller.address||'').trim(),contact:!!String(seller.contact||'').trim(),contactHasPhone:/\d[\d ()+-]{8,}\d/.test(String(seller.contact||''))};
+        const missing={description:items.filter(p=>!String(p.description||'').trim()).length,composition:items.filter(p=>!String(p.composition||'').trim()).length,material:items.filter(p=>!String(p.material||'').trim()).length,width:items.filter(p=>!String(p.width||'').trim()).length};
+        const html=await (await fetch(origin+'/',{signal:AbortSignal.timeout(10000)})).text();
+        const js=await (await fetch(origin+'/js/app.js',{signal:AbortSignal.timeout(10000)})).text();
+        const routes=[...new Set([...html.matchAll(/href="#([^"]+)"/g)].map(m=>m[1]))];
+        const staticChecks=await Promise.all([...new Set([...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map(m=>m[1]))].map(async p=>{try{const r=await fetch(origin+p,{signal:AbortSignal.timeout(10000)});return {p,status:r.status}}catch{return {p,status:'error'}}}));
+        const pagesAudit={routes,staticChecks,delivery:js.includes('function renderDeliveryPayment'),returns:js.includes('function renderReturns'),privacy:js.includes('function renderPrivacy'),sellerFooter:js.includes('legalFooter.textContent'),payDisabled:js.includes('disabled>Оплатить</button>')};
         const facets=await fetchPublic('/api/products/facets');
         const materials=facets.materials||[];
         return {pageTotals:pages.map(x=>({total:x.total,page:x.page,itemCount:x.items?.length})),
           countedItems:items.length,duplicateNameIds:nameDuplicates,invalidItems:bad.slice(0,15).map(p=>p.id),imageHosts,
           imageChecks,externalChecks,detail,anonymousChecks,
+          legal,missing,pagesAudit,
           materialCount:materials.length,viscose:materials.filter(m=>/вискоз/i.test(String(m)))};
       }catch(e){return {error:String(e.message).slice(0,160)}}
     };
