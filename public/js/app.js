@@ -72,6 +72,10 @@ async function api(path, { method = 'GET', body, admin = false } = {}) {
 const $ = (sel, ctx = document) => ctx.querySelector(sel);
 const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
 const money = n => new Intl.NumberFormat('ru-RU').format(Math.round(n)) + ' ₽';
+// Текущий каталог тканей продаётся на метраж. Для фурнитуры без указанной единицы не предполагаем способ продажи.
+const productUnit = p => typeof p?.unit === 'string' && ['м','шт.',''].includes(p.unit) ? p.unit : /фурнитур/i.test(String(p?.category||'')) ? '' : 'м';
+const unitPrice = p => money(p.price) + (productUnit(p) ? ' / ' + productUnit(p) : '');
+const itemQuantity = (p, value) => String(value) + (productUnit(p) ? ' ' + productUnit(p) : '');
 const formatShopDate = d => { const s=String(d||''); const x=new Date(s); return Number.isNaN(x.getTime()) ? s : x.toLocaleString('ru-RU'); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
@@ -272,7 +276,7 @@ async function activateCloudProfile(user,mergeGuest,sessionToken){
     const p=productMap.get(id);
     if(!p||Number(p.stock)<=0)return [];
     return [{id,name:p.name,price:Number(p.price),image:p.images?.[0]||'',
-      stock:p.stock,quantity:Math.min(quantity,Number(p.stock))}];
+      stock:p.stock,unit:productUnit(p),quantity:Math.min(quantity,Number(p.stock))}];
   });
   State.favorites=[...new Set([...remoteLikes,...guestLikes.map(Number)])]
     .filter(id=>Number.isSafeInteger(id)&&id>0).slice(0,1000);
@@ -308,7 +312,7 @@ async function restoreNativeCart(remote,guest){
     const p=productMap.get(id);
     if(!p||Number(p.stock)<=0)return [];
     return [{id,name:p.name,price:Number(p.price),image:p.images?.[0]||'',
-      stock:p.stock,quantity:Math.min(quantity,Number(p.stock))}];
+      stock:p.stock,unit:productUnit(p),quantity:Math.min(quantity,Number(p.stock))}];
   });
 }
 async function activateNativeProfile(user,mergeGuest){
@@ -542,10 +546,10 @@ function addToCart(product,qty=1){
   const amount=Math.min(add,Math.max(0,available-current));
   if(amount<=0){toast('В корзине уже всё доступное количество','error');return;}
   if(existing){
-    existing.quantity+=amount;existing.stock=available;existing.price=Number(product.price);
+    existing.quantity+=amount;existing.stock=available;existing.price=Number(product.price);existing.unit=productUnit(product);
   }else State.cart.push({
     id,name:product.name,price:Number(product.price),
-    image:product.images?.[0]||'',quantity:amount,stock:available
+    image:product.images?.[0]||'',quantity:amount,stock:available,unit:productUnit(product)
   });
   saveCart();
   toast('«'+product.name+'» — добавлено в корзину','success');
@@ -582,10 +586,10 @@ function renderCart(){
       <img src="${esc(i.image)}" alt="${esc(i.name)}">
       <div>
         <div class="cart-item__name">${esc(i.name)}</div>
-        <div class="cart-item__price">${money(i.price)}</div>
+        <div class="cart-item__price">${unitPrice(i)}</div>
         <div class="qty">
           <button aria-label="Уменьшить количество" onclick="changeQty(${i.id},-1)">−</button>
-          <span>${i.quantity}</span>
+          <span>${itemQuantity(i,i.quantity)}</span>
           <button aria-label="Увеличить количество" onclick="changeQty(${i.id},1)">+</button>
         </div>
       </div>
@@ -637,7 +641,7 @@ function productCard(p) {
         <div class="card__title" onclick="navigate('#/product/${esc(p.slug)}')">${esc(p.name)}</div>
         <div class="card__stock ${inStock?'in':'out'}">${inStock?'✓ В наличии':'Нет в наличии'}</div>
         <div class="card__foot">
-          <span class="card__price">${money(p.price)}</span>
+          <span class="card__price">${unitPrice(p)}</span>
           <button class="btn btn--ghost btn--sm" onclick="navigate('#/product/${esc(p.slug)}')">Подробнее</button>
         </div>
         <button class="btn btn--primary btn--sm card__add" onclick="addToCartFromCatalog(${p.id})" ${inStock?'':'disabled'}>${inStock?'В корзину':'Нет в наличии'}</button>
@@ -755,7 +759,7 @@ async function renderCatalog(_m, params) {
   const pageSize=24;
   app.innerHTML = [
     '<div class="container page-head"><div class="breadcrumbs"><a href="#/" data-link>Главная</a> / Каталог</div>',
-    '<h1>Каталог тканей и фурнитуры</h1><p style="color:var(--ink-soft)">Материалы для творчества, шитья и вдохновения.</p></div>',
+    '<h1>Каталог тканей и фурнитуры</h1><p style="color:var(--ink-soft)">Ткани продаются на метраж; цены тканей указаны за 1 метр.</p></div>',
     '<div class="container section" style="padding-top:20px"><div class="catalog"><aside class="filters">',
     '<h3>Фильтры</h3><div id="v2Filters">Загружаем фильтры…</div></aside><div>',
     '<div class="catalog__head"><span class="catalog__count" id="catCount" aria-live="polite">Загружаем товары…</span></div>',
@@ -866,8 +870,8 @@ async function renderProduct(slug) {
           <span class="card__cat">${esc(p.category)}</span>
           <h1>${esc(p.name)}</h1>
           ${avg?`<div class="review__stars">${'★'.repeat(Math.round(avg))}<span style="color:var(--ink-soft);font-size:14px"> ${avg} · ${reviews.length} отзыв(ов)</span></div>`:''}
-          <div class="product__price">${money(p.price)}</div>
-          <div class="product__stock" style="color:${inStock?'var(--green)':'var(--hohloma)'}">${inStock?'✓ В наличии ('+p.stock+' шт.)':'Нет в наличии'}</div>
+          <div class="product__price">${unitPrice(p)}</div>
+          <div class="product__stock" style="color:${inStock?'var(--green)':'var(--hohloma)'}">${inStock?'✓ В наличии ('+itemQuantity(p,p.stock)+')':'Нет в наличии'}</div>
           <div class="product__actions">
             ${Shop.acceptingOrders?'':'<span class="v2-purchase-note">Поможем с выбором ткани и условиями покупки по телефону.</span>'}
             <button class="btn btn--primary" id="addCartBtn" ${inStock?'':'disabled'}>В корзину</button>
@@ -932,9 +936,10 @@ async function renderCheckout() {
       <div class="container section" style="padding-top:16px">
         <div class="info-block checkout-pending" style="max-width:760px;margin:auto">
           <h2>Ваш заказ</h2>
-          ${State.cart.map(i=>`<div class="checkout-pending__item"><span>${esc(i.name)} × ${i.quantity}</span><b>${money(i.price*i.quantity)}</b></div>`).join('')}
+          ${State.cart.map(i=>`<div class="checkout-pending__item"><span>${esc(i.name)} × ${itemQuantity(i,i.quantity)}</span><b>${money(i.price*i.quantity)}</b></div>`).join('')}
           <div class="cart-total" style="margin-top:20px"><span>Стоимость товаров:</span><b>${money(cartTotal())}</b></div>
-          <div class="cart-actions">
+          <p class="form-hint">Доставка по России Почтой России и СДЭК оплачивается отдельно при получении. <a href="#/delivery" data-link>Условия доставки и самовывоза</a>.</p>
+           <div class="cart-actions">
             <button type="button" class="btn btn--primary btn--block btn--lg" disabled>Оплатить</button>
             <p class="form-hint" role="status">Онлайн-оплата недоступна. Выбранные товары останутся в корзине.</p>
             <button type="button" class="btn btn--ghost btn--block" onclick="openCart()">Вернуться в корзину</button>
@@ -957,9 +962,9 @@ async function renderCheckout() {
 
           <div class="info-block">
             <h3>Способ доставки</h3>
-            <label class="radio-card"><input type="radio" name="delivery" value="Самовывоз" checked><span><b>Самовывоз</b><small>ул. Бутина, 44, пом. 1, Чита — бесплатно</small></span></label>
-            <label class="radio-card"><input type="radio" name="delivery" value="Почта России"><span><b>Почта России</b><small>Стоимость и возможность отправки уточняются</small></span></label>
-            <label class="radio-card"><input type="radio" name="delivery" value="СДЭК"><span><b>СДЭК</b><small>Стоимость и доступность доставки уточняются</small></span></label>
+            <label class="radio-card"><input type="radio" name="delivery" value="Самовывоз" checked><span><b>Самовывоз</b><small>Оплаченный заказ: ул. Бутина, 44, пом. 1, Чита — в рабочее время</small></span></label>
+            <label class="radio-card"><input type="radio" name="delivery" value="Почта России"><span><b>Почта России</b><small>По России, доставка оплачивается при получении</small></span></label>
+            <label class="radio-card"><input type="radio" name="delivery" value="СДЭК"><span><b>СДЭК</b><small>По России, доставка оплачивается при получении</small></span></label>
             <div class="form-row" id="addressRow" hidden><label>Адрес доставки</label><input name="deliveryAddress" placeholder="Город, улица, дом, индекс"></div>
           </div>
 
@@ -982,7 +987,7 @@ async function renderCheckout() {
           <h3>Ваш заказ</h3>
           <div id="checkoutItems"></div>
           <div class="cart-total" style="margin-top:16px"><span>Стоимость товаров:</span> <b id="checkoutTotal">${money(cartTotal())}</b></div>
-          <p class="form-hint">Стоимость товаров указана без доставки. Сроки, стоимость доставки и расчёт подтверждаются магазином.</p>
+          <p class="form-hint">Стоимость товаров указана без доставки. Доставку оплачивает покупатель в пункте выдачи; условия и сроки зависят от выбранной службы.</p>
           <button class="btn btn--primary btn--block btn--lg" id="placeOrderBtn">Отправить заказ</button>
           <p class="form-hint" style="text-align:center">Отправка заявки не означает проведение платежа.</p>
         </aside>
@@ -992,7 +997,7 @@ async function renderCheckout() {
   function renderSummary() {
     $('#checkoutItems').innerHTML = State.cart.map(i => `
       <div style="display:flex;justify-content:space-between;font-size:14px;padding:6px 0;border-bottom:1px solid var(--cream-2)">
-        <span>${esc(i.name)} × ${i.quantity}</span><b>${money(i.price*i.quantity)}</b></div>`).join('');
+        <span>${esc(i.name)} × ${itemQuantity(i,i.quantity)}</span><b>${money(i.price*i.quantity)}</b></div>`).join('');
     $('#checkoutTotal').textContent = money(cartTotal());
   }
   renderSummary();
@@ -1164,10 +1169,14 @@ function renderDeliveryPayment() {
   app.innerHTML = `
     <div class="container page-head"><div class="breadcrumbs"><a href="#/" data-link>Главная</a> / Доставка и оплата</div><h1>Доставка и оплата</h1></div>
     <div class="container section" style="padding-top:16px"><div class="info-block" style="max-width:900px">
-      <h2>Получение заказа</h2>
-      <p><b>Самовывоз:</b> г. Чита, ул. Бутина, 44, помещение 1. Перед поездкой уточните наличие товара и режим работы.</p>
-      <p><b>Доставка:</b> возможность отправки Почтой России или СДЭК, стоимость и сроки уточняются при согласовании заказа. Доставка не включена в цену товара на карточке.</p>
+      <h2>Доставка по России</h2>
+      <p>Отправляем заказы Почтой России и СДЭК. Условия и сроки доставки зависят от выбранной службы. Покупатель оплачивает доставку отдельно при получении заказа в пункте выдачи.</p>
+      <h2>Самовывоз</h2>
+      <p>Оплаченный заказ можно забрать в рабочее время по адресу: г. Чита, ул. Бутина, д. 44, помещение 1. Уточнить режим работы можно по телефону магазина.</p>
+      <h2>Подготовка заказа</h2>
+      <p>Перед отправкой фотографируем или снимаем на видео товар и его состояние, чтобы проверить комплектность и зафиксировать состояние товара. Это не ограничивает законные права покупателя.</p>
       <h2>Оплата</h2>
+      <p>Ткани продаются в метрах. Цена ткани указана за 1 метр, без стоимости доставки.</p>
       <p>Точная сумма, способ и момент оплаты подтверждаются магазином перед покупкой. Не переводите деньги на незнакомые реквизиты и не передавайте данные карты по телефону или в сообщениях.</p>
       <p>Для вопросов о выборе товара, оплате или доставке позвоните <a href="tel:+79143592767">+7 914 359-27-67</a>.</p>
       <p><a class="btn btn--primary" href="#/catalog">Выбрать ткани</a> <a class="btn btn--ghost" href="#/returns">Возврат и обмен</a></p>
@@ -1180,10 +1189,17 @@ function renderReturns() {
   app.innerHTML = `
     <div class="container page-head"><div class="breadcrumbs"><a href="#/" data-link>Главная</a> / Возвраты</div><h1>Возврат и обмен</h1></div>
     <div class="container section" style="padding-top:16px"><div class="info-block">
-      <h2>Есть вопрос по заказу?</h2>
-      <p>Для вопросов о качестве, обмене и возврате свяжитесь с магазином по телефону <a href="tel:+79143592767">+7 914 359-27-67</a>. Сообщите номер заказа и описание ситуации.</p>
-      <p>Сроки и условия возврата зависят от вида товара и способа его приобретения. Для тканей, отпускаемых метражом, могут действовать специальные правила. Магазин рассмотрит обращение в соответствии с законодательством РФ.</p>
-      <p>Почтовый адрес магазина: Чита, ул. Бутина, 44, пом. 1.</p>
+      <h2>Заказы через интернет-магазин</h2>
+      <p>По статье 26.1 Закона РФ «О защите прав потребителей» отказаться от товара надлежащего качества можно до его получения или в течение 7 дней после него. Если порядок и сроки возврата не были сообщены в письменной форме при доставке, срок составляет 3 месяца с момента получения.</p>
+      <p>Для возврата должны быть сохранены внешний вид товара и его потребительские свойства. Покупку можно подтвердить чеком либо другими доказательствами. Оплата возвращается не позднее 10 дней с даты предъявления требования, за вычетом предусмотренных законом расходов продавца на доставку возвращаемого товара от покупателя.</p>
+      <p>Исключение касается качественных товаров с индивидуально-определёнными свойствами, которыми может пользоваться только конкретный покупатель. Сам по себе отпуск ткани на метраж не означает автоматического отказа в возврате интернет-заказа.</p>
+      <h2>Покупки в магазине</h2>
+      <p>Ткань надлежащего качества, купленная непосредственно в магазине на метраж, не подлежит обмену согласно статье 25 Закона РФ «О защите прав потребителей» и пункту 4 перечня, утверждённого Постановлением Правительства РФ от 30.05.2026 № 657.</p>
+      <h2>Если обнаружен недостаток</h2>
+      <p>Покупатель вправе предъявить предусмотренные законом требования в отношении товара ненадлежащего качества. Фото- и видеосъёмка товара перед отправкой не ограничивает эти права.</p>
+      <h2>Как обратиться за возвратом</h2>
+      <p>Свяжитесь с нами по телефону <a href="tel:+79143592767">+7 914 359-27-67</a>, сообщите номер заказа (если имеется) и причину обращения. Можно вернуть товар лично или направить его дистанционно перевозчиком либо почтой способом, позволяющим проверить его состояние при получении магазином. Расходы при возврате товара надлежащего качества несёт покупатель в предусмотренном законом порядке.</p>
+      <p>Адрес магазина: г. Чита, ул. Бутина, д. 44, помещение 1. Перед отправкой уточните актуальные данные для возврата посылки.</p>
     </div></div>`;
 }
 function renderPrivacy() {
@@ -1238,7 +1254,7 @@ async function renderAccount(_m, params) {
       const list=State.cart.map(i=>`
         <div class="account-cart-item">
           <img src="${esc(i.image)}" alt="${esc(i.name)}">
-          <div><strong>${esc(i.name)}</strong><p>${money(i.price)} · ${i.quantity} шт.</p></div>
+          <div><strong>${esc(i.name)}</strong><p>${unitPrice(i)} · ${itemQuantity(i,i.quantity)}</p></div>
           <button class="btn btn--ghost btn--sm" onclick="removeFromCart(${i.id});router()">Удалить</button>
         </div>`).join('');
       body.innerHTML=`<div class="account-cart">${list}</div>
