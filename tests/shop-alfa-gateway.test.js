@@ -66,3 +66,34 @@ test('passes an opaque return reference for matching a payment',async()=>{
  })});
  await gateway.register({...expected,returnRef:id});
 });
+
+test('preflight uses only non-mutating lookup even with payments disabled',async()=>{
+ const env={ALFA_API_LOGIN:'r-example-api',ALFA_API_PASSWORD:'fake-only',ALFA_PAYMENTS_ENABLED:'0'};
+ const gateway=createGateway({env,fetchImpl:stub({errorCode:'6'},(url,opts)=>{
+  assert.equal(url,PRODUCTION_URL+'/getOrderStatusExtended.do');
+  assert.equal(opts.method,'POST');
+  assert.equal(opts.body.get('userName'),env.ALFA_API_LOGIN);
+  assert.equal(opts.body.get('password'),env.ALFA_API_PASSWORD);
+  assert.match(opts.body.get('orderNumber'),/^mtr-check-[a-f0-9]{24}$/);
+  assert.equal(opts.body.has('amount'),false);
+ })});
+ assert.equal(gateway.enabled,false);
+ assert.equal(await gateway.preflight(),'lookup_not_found_expected');
+});
+test('preflight will not use token, test login or missing credentials',async()=>{
+ for(const env of [{ALFA_PAYMENT_TOKEN:'fake'},{ALFA_API_LOGIN:'test-api',ALFA_API_PASSWORD:'fake'},{ALFA_API_LOGIN:'r-example-api'}]){
+  let calls=0;
+  const bank=createGateway({env,fetchImpl:async()=>{calls++;throw Error('network');}});
+  assert.equal(await bank.preflight(),'missing_production_api_credentials');
+  assert.equal(calls,0);
+ }
+});
+test('preflight returns fixed diagnostics only, never bank message or identifiers',async()=>{
+ const env={ALFA_API_LOGIN:'r-example-api',ALFA_API_PASSWORD:'fake-only'};
+ for(const [code,expected] of [[5,'access_denied_or_password_change_required'],[0,'unexpected_bank_response'],[7,'unexpected_bank_response']]){
+  const bank=createGateway({env,fetchImpl:stub({errorCode:code,errorMessage:'private response'})});
+  assert.equal(await bank.preflight(),expected);
+ }
+ const bank=createGateway({env,fetchImpl:async()=>{throw Error('private response');}});
+ assert.equal(await bank.preflight(),'gateway_unavailable');
+});
