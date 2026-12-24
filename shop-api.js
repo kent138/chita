@@ -4,6 +4,7 @@ const auth=require('./shop-auth');
 const cloudAccounts=require('./shop-cloud-accounts');
 const catalog=require('./shop-catalog');
 const orders=require('./shop-orders');
+const alfa=require('./shop-alfa-orders');
 function sellerReady(){
   const name=String(process.env.SELLER_LEGAL_NAME||'').trim();
   const ogrn=String(process.env.SELLER_OGRN||'').replace(/\D/g,'');
@@ -46,6 +47,8 @@ function ordersEnabled(){
     String(process.env.JWT_SECRET||'').length>=32 &&
     String(process.env.ADMIN_PASSWORD||'').length>=12 && sellerReady();
 }
+function bankRoutesAllowed(){return catalogDatabaseCanStoreBuyerData()&&sellerReady();}
+function onlineAllowed(){return ordersEnabled()&&alfa.enabled();}
 function register(app){
   app.use('/api',(req,res,next)=>{
     if(['POST','PUT','PATCH','DELETE'].includes(req.method)){
@@ -74,8 +77,8 @@ function register(app){
       );
       res.set('Cache-Control','no-store');
       res.json({version:'2.1',databaseReady:true,acceptingOrders:readyForOrders,
-        adminConfigured:adminOk && secretOk,customerAccountsEnabled:personalDataEnabled(),cloudAccountsEnabled,cloudAccountApiBase,sellerReady:sellerReady(),seller:sellerReady()?{name:process.env.SELLER_LEGAL_NAME,ogrn:process.env.SELLER_OGRN||'',inn:process.env.SELLER_INN||'',address:process.env.SELLER_LEGAL_ADDRESS,contact:process.env.SELLER_CONTACT}:null,paymentMethods:['При получении','Согласовать с магазином'],
-        paymentsOnline:false,shippingPrice:'Уточняется магазином при подтверждении'});
+        adminConfigured:adminOk && secretOk,customerAccountsEnabled:personalDataEnabled(),cloudAccountsEnabled,cloudAccountApiBase,sellerReady:sellerReady(),seller:sellerReady()?{name:process.env.SELLER_LEGAL_NAME,ogrn:process.env.SELLER_OGRN||'',inn:process.env.SELLER_INN||'',address:process.env.SELLER_LEGAL_ADDRESS,contact:process.env.SELLER_CONTACT}:null,paymentMethods:onlineAllowed()?[alfa.METHOD]:['При получении','Согласовать с магазином'],
+        paymentsOnline:onlineAllowed(),shippingPrice:'Уточняется магазином при подтверждении'});
     }catch(e){
       console.error('[SHOP-BOOT]',e.message);
       res.status(503).json({databaseReady:false,acceptingOrders:false,error:'Подключение отдельной базы ещё не завершено'});
@@ -111,6 +114,18 @@ function register(app){
     if(!ordersEnabled())return res.status(503).json({error:'Приём заказов ещё не включён: проверьте данные продавца, базу и настройки запуска'});
     next();
   });
-  orders.register(app);
+  orders.register(app,{onlineAllowed,bankRoutesAllowed});
+  let checking=false;
+  const reconcile=async()=>{
+    if(checking||!bankRoutesAllowed())return;
+    checking=true;
+    try{await ready();await orders.payments.batch();}
+    catch{console.error('[SHOP-ALFA] reconciliation unavailable');}
+    finally{checking=false;}
+  };
+  const timer=setInterval(reconcile,60000);
+  timer.unref();
+
 }
 module.exports=register;
+
