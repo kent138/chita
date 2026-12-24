@@ -1,11 +1,13 @@
 'use strict';
 const crypto=require('crypto');
 const {pool}=require('./shop-db');
+const alfa=require('./shop-alfa-orders');
+const payments=alfa.createPayments(pool);
 const {wrap,error,userAuth,adminAuth,decodeUser,normPhone,safeText}=require('./shop-auth');
 
 const STATUSES=['Новый','В обработке','Готов к выдаче','Отправлен','Выполнен','Отменён'];
 const DELIVERY=['Самовывоз','Почта России','СДЭК'];
-const PAYMENTS=['При получении','Согласовать с магазином'];
+const PAYMENTS=['При получении','Согласовать с магазином',alfa.METHOD];
 const serializeOrder=o=>({
  ...o,id:Number(o.id),user_id:o.user_id===null?null:Number(o.user_id),
  total_price:Number(o.total_price),gift_wrap:!!o.gift_wrap,
@@ -59,11 +61,15 @@ function priceTotal(items){
   return Number((kopeks/100).toFixed(2));
 }
 
-function register(app){
+function register(app,{onlineAllowed=()=>false,bankRoutesAllowed=()=>false}={}){
  app.post('/api/orders',wrap(async(req,res)=>{
    const b=checkoutInput(req.body);
+   const online=b.paymentMethod===alfa.METHOD;
+   if(online&&!onlineAllowed())throw error('Онлайн-оплата пока недоступна',503);
+   if(!online&&onlineAllowed())throw error('Выберите онлайн-оплату');
    if(!b.consent)throw error('Подтвердите согласие на обработку данных заказа');
    const c=await pool.connect();
+   let orderId,total,duplicate=false;
    try{
      await c.query('BEGIN');
      let row;
@@ -74,40 +80,54 @@ function register(app){
          b.paymentMethod,b.comment,b.giftWrap,b.promoCode,b.idempotencyKey]
        )).rows[0];
      }catch(e){
-       if(e.code==='23505'){
-         await c.query('ROLLBACK');
-         const existing=(await pool.query('SELECT id,total_price FROM shop_orders WHERE idempotency_key=$1',[b.idempotencyKey])).rows[0];
-         if(existing)return res.json({ok:true,orderId:Number(existing.id),total:Number(existing.total_price),duplicate:true});
+       if(e.code!=='23505')throw e;
+       await c.query('ROLLBACK');
+       const existing=(await c.query('SELECT id,total_price,payment_method FROM shop_orders WHERE idempotency_key=$1',[b.idempotencyKey])).rows[0];
+       if(!existing||existing.payment_method!==b.paymentMethod)throw error('Заказ уже создан с другими данными',409);
+       orderId=Number(existing.id);total=Number(existing.total_price);duplicate=true;
+     }
+     if(!duplicate){
+       orderId=Number(row.id);
+       const orderedIds=[...b.quantities.keys()].sort((a,b)=>a-b),products=[];
+       for(const id of orderedIds){
+         const qty=b.quantities.get(id);
+         const updated=await c.query(
+           "UPDATE shop_products SET stock=stock-$2,updated_at=now() WHERE id=$1 AND active=true AND stock>=$2 RETURNING id,name,price,stock",
+           [id,qty]);
+         if(!updated.rowCount)throw error('Товар закончился или количество превышает остаток. Обновите корзину.',409);
+         const p=updated.rows[0];products.push({...p,qty});
+         await c.query(
+            'INSERT INTO shop_order_items(order_id,product_id,product_name,product_price,quantity) VALUES($1,$2,$3,$4,$5)',
+            [orderId,id,p.name,p.price,qty]);
        }
-       throw e;
+       total=priceTotal(products);
+       if(online){
+         const amount=alfa.toKopeks(total);
+         if(!Number.isSafeInteger(amount)||amount<1||amount>20000000)
+           throw error('Сумма заказа вне допустимого диапазона онлайн-оплаты');
+         await payments.reserve(c,orderId,b);
+       }
+       await c.query('UPDATE shop_orders SET total_price=$2 WHERE id=$1',[orderId,total]);
+       await c.query('COMMIT');
      }
-     const orderId=Number(row.id),orderedIds=[...b.quantities.keys()].sort((a,b)=>a-b);
-     const products=[];
-     for(const id of orderedIds){
-       const qty=b.quantities.get(id);
-       const updated=await c.query(
-         "UPDATE shop_products SET stock=stock-$2,updated_at=now() WHERE id=$1 AND active=true AND stock>=$2 RETURNING id,name,price,stock",
-         [id,qty]);
-       if(!updated.rowCount)throw error('Товар закончился или количество превышает остаток. Обновите корзину.',409);
-       const p=updated.rows[0];products.push({...p,qty});
-       await c.query(
-          'INSERT INTO shop_order_items(order_id,product_id,product_name,product_price,quantity) VALUES($1,$2,$3,$4,$5)',
-          [orderId,id,p.name,p.price,qty]);
-     }
-     const total=priceTotal(products);
-     await c.query('UPDATE shop_orders SET total_price=$2 WHERE id=$1',[orderId,total]);
-     await c.query('COMMIT');
-     res.status(201).json({ok:true,orderId,total,paymentStatus:'Ожидает оплаты',
-       message:'Магазин свяжется с вами для подтверждения заказа и условий оплаты и доставки'});
    }catch(e){try{await c.query('ROLLBACK');}catch{}throw e;}
    finally{c.release();}
+   if(online)return res.status(duplicate?200:201).json(await payments.start(orderId,b));
+   res.status(duplicate?200:201).json({ok:true,orderId,total,duplicate,paymentStatus:'Ожидает оплаты',
+       message:'Магазин свяжется с вами для подтверждения заказа и условий оплаты и доставки'});
+ }));
+ app.get('/api/orders/payment/:ref',wrap(async(req,res)=>{
+   if(!bankRoutesAllowed())throw error('Проверка оплаты пока недоступна',503);
+   res.json(await payments.byRef(req.params.ref));
  }));
  app.get('/api/auth/orders',userAuth,wrap(async(req,res)=>{
    const r=await pool.query('SELECT * FROM shop_orders WHERE user_id=$1 ORDER BY created_at DESC LIMIT 200',[req.userId]);
    res.json(await itemsForOrders(r.rows));
  }));
  app.get('/api/admin/orders',adminAuth,wrap(async(req,res)=>{
-   const r=await pool.query('SELECT * FROM shop_orders ORDER BY created_at DESC LIMIT 250');
+   const r=await pool.query(bankRoutesAllowed()?
+     'SELECT o.*,a.registration_state AS online_registration_state FROM shop_orders o LEFT JOIN shop_alfa_payments a ON a.order_id=o.id ORDER BY o.created_at DESC LIMIT 250':
+     'SELECT * FROM shop_orders ORDER BY created_at DESC LIMIT 250');
    res.json(await itemsForOrders(r.rows));
  }));
  app.put('/api/admin/orders/:id/status',adminAuth,wrap(async(req,res)=>{
@@ -116,10 +136,16 @@ function register(app){
    const c=await pool.connect();
    try{
      await c.query('BEGIN');
-     const existing=(await c.query('SELECT status FROM shop_orders WHERE id=$1 FOR UPDATE',[id])).rows[0];
+     const existing=(await c.query('SELECT status,payment_status,payment_method FROM shop_orders WHERE id=$1 FOR UPDATE',[id])).rows[0];
      if(!existing)throw error('Заказ не найден',404);
      if(existing.status===status){await c.query('COMMIT');return res.json({ok:true,status});}
      if(['Отменён','Выполнен'].includes(existing.status))throw error('Завершённый заказ нельзя изменить');
+     if(existing.payment_method===alfa.METHOD){
+       if(existing.payment_status==='Ожидает оплаты')throw error('Дождитесь подтверждения оплаты или отмены в банке');
+       if(status==='Отменён'&&existing.payment_status!=='Возврат')throw error('Сначала оформите возврат в банке');
+       if(existing.payment_status==='Возврат'&&status!=='Отменён')throw error('Оплата возвращена');
+     }
+
      if(status==='Отменён'){
        await c.query('UPDATE shop_products p SET stock=p.stock+i.qty,updated_at=now() FROM (SELECT product_id,sum(quantity)::int AS qty FROM shop_order_items WHERE order_id=$1 AND product_id IS NOT NULL GROUP BY product_id) i WHERE p.id=i.product_id',[id]);
      }
@@ -132,8 +158,8 @@ function register(app){
  app.put('/api/admin/orders/:id/payment',adminAuth,wrap(async(req,res)=>{
    const payment=safeText(req.body?.status,50);
    if(!['Ожидает оплаты','Оплачен','Возврат'].includes(payment))throw error('Некорректный статус оплаты');
-   const r=await pool.query('UPDATE shop_orders SET payment_status=$2,updated_at=now() WHERE id=$1 RETURNING id',[Number(req.params.id),payment]);
-   if(!r.rowCount)throw error('Заказ не найден',404);
+   const r=await pool.query('UPDATE shop_orders SET payment_status=$2,updated_at=now() WHERE id=$1 AND payment_method<>$3 RETURNING id',[Number(req.params.id),payment,alfa.METHOD]);
+   if(!r.rowCount)throw error('Заказ не найден или статус оплаты управляется банком',409);
    res.json({ok:true,paymentStatus:payment});
  }));
  app.delete('/api/admin/orders/:id',adminAuth,(req,res)=>res.status(405).json({error:'Историю заказов нельзя удалять. Используйте отмену заказа.'}));
@@ -154,4 +180,5 @@ function register(app){
    res.json(r.rows);
  }));
 }
-module.exports={register,checkoutInput,priceTotal,STATUSES};
+module.exports={register,checkoutInput,priceTotal,STATUSES,payments};
+
