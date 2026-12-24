@@ -120,3 +120,58 @@ test('preflight distinguishes HTTP failures, rejects redirects and never logs re
  const bank=createGateway({env,fetchImpl:async()=>({ok:true,json:async()=>{throw Error('private bank data');}})});
  assert.equal(await bank.preflight(),'gateway_invalid_json');
 });
+
+test('bank transport trusts the verified CA only for fixed bank endpoints, with strict TLS',async()=>{
+ const {EventEmitter}=require('node:events');
+ const {X509Certificate}=require('node:crypto');
+ const tls=require('node:tls');
+ const {createBankFetch}=require('../shop-alfa-gateway');
+ let calls=0;
+ const transport=createBankFetch((url,opts,callback)=>{
+  calls++;
+  assert.equal(url,PRODUCTION_URL+'/getOrderStatusExtended.do');
+  assert.equal(opts.rejectUnauthorized,true);
+  assert.equal(opts.checkServerIdentity,tls.checkServerIdentity);
+  assert.equal(opts.minVersion,'TLSv1.2');
+  assert.equal(opts.agent,false);
+  const ca=new X509Certificate(opts.ca.at(-1));
+  assert.equal(ca.fingerprint256.replace(/:/g,''),'D26D2D0231B7C39F92CC738512BA54103519E4405D68B5BD703E9788CA8ECF31');
+  const req=new EventEmitter();
+  req.end=body=>{
+   assert.match(body,/orderNumber=mtr-check-/);
+   assert.equal(opts.headers['Content-Length'],Buffer.byteLength(body));
+   const res=new EventEmitter();
+   res.statusCode=200;
+   callback(res);
+   res.emit('data',Buffer.from('{"errorCode":"6"}'));
+   res.emit('end');
+  };
+  return req;
+ });
+ const gateway=createGateway({env:{ALFA_API_LOGIN:'r-example-api',ALFA_API_PASSWORD:'fake-only'},fetchImpl:transport});
+ assert.equal(await gateway.preflight(),'lookup_not_found_expected');
+ assert.equal(calls,1);
+ await assert.rejects(transport('https://example.com/payment/rest/register.do',{method:'POST',redirect:'manual'}),/Unsupported/);
+ assert.equal(calls,1);
+});
+
+test('native bank transport itself never follows a redirect',async()=>{
+ const {EventEmitter}=require('node:events');
+ const {createBankFetch}=require('../shop-alfa-gateway');
+ let calls=0,destroyed=false;
+ const transport=createBankFetch((url,opts,callback)=>{
+  calls++;
+  const req=new EventEmitter();
+  req.end=()=>{
+   const res=new EventEmitter();
+   res.statusCode=302;
+   res.destroy=()=>{destroyed=true;};
+   callback(res);
+  };
+  return req;
+ });
+ const gateway=createGateway({env:{ALFA_API_LOGIN:'r-example-api',ALFA_API_PASSWORD:'fake-only'},fetchImpl:transport});
+ assert.equal(await gateway.preflight(),'gateway_http_302');
+ assert.equal(calls,1);
+ assert.equal(destroyed,true);
+});
