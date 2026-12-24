@@ -123,6 +123,15 @@ function register(app){
     catch{console.error('[SHOP-ALFA] reconciliation unavailable');}
     finally{checking=false;}
   };
+  // Opt-in, one read-only probe per server start, only while checkout is closed.
+  // No response payloads, merchant credentials or error details enter logs.
+  if(process.env.ALFA_PREFLIGHT==='1'){
+    if(process.env.SHOP_OPEN==='0'&&process.env.ALFA_PAYMENTS_ENABLED==='0'){
+      const bank=require('./shop-alfa-gateway').createGateway();
+      bank.preflight().then(result=>console.log('[ALFA-PREFLIGHT]',result))
+        .catch(()=>console.log('[ALFA-PREFLIGHT] gateway_unavailable'));
+    }else console.log('[ALFA-PREFLIGHT] skipped_checkout_not_closed');
+  }
   const timer=setInterval(reconcile,60000);
   timer.unref();
 
