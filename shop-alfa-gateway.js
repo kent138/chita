@@ -1,8 +1,9 @@
 'use strict';
 
 // Alfa acquiring for r-prefixed merchant logins.
-// Server-only adapter. Not yet mounted in checkout or return routes.
+// Server-only adapter for checkout and return routes.
 // https://alfabank.ru/sme/payservice/internet-acquiring/docs/documentation-r/
+const {randomBytes}=require('node:crypto');
 const PRODUCTION_URL='https://payment.alfabank.ru/payment/rest';
 const RETURN_ORIGIN='https://matreshka-chita.ru';
 const PAYMENT_HOSTS=new Set(['payment.alfabank.ru','pay.alfabank.ru']);
@@ -31,7 +32,7 @@ function createGateway({env=process.env,fetchImpl=globalThis.fetch}={}){
  const configured=credentials||token.length>0;
  const enabled=env.ALFA_PAYMENTS_ENABLED==='1'&&configured;
  const auth=credentials?{userName,password}:{token};
- async function request(method,params){
+ async function request(method,params,{allowBankError=false}={}){
    if(!configured)throw new Error('Alfa payments disabled');
    let data;
    try{
@@ -45,7 +46,7 @@ function createGateway({env=process.env,fetchImpl=globalThis.fetch}={}){
      if(!response.ok)throw new Error('HTTP failure');
      data=await response.json();
    }catch{throw new Error('Alfa gateway unavailable');}
-   if(!data||typeof data!=='object'||(data.errorCode!==undefined&&!integerEquals(data.errorCode,0)))
+   if(!data||typeof data!=='object'||(!allowBankError&&data.errorCode!==undefined&&!integerEquals(data.errorCode,0)))
      throw new Error('Alfa gateway rejected request');
    return data;
  }
@@ -81,6 +82,19 @@ function createGateway({env=process.env,fetchImpl=globalThis.fetch}={}){
    const refunded=success&&integerEquals(data.orderStatus,4)&&!!money&&integerEquals(money.depositedAmount,order.amount)&&integerEquals(money.refundedAmount,order.amount);
    return {paid,cancelled,refunded};
  }
- return Object.freeze({enabled,configured,canLookupByNumber:credentials,register,status});
+ // Read-only diagnostic: intentionally look up a fresh, nonexistent order.
+ // Never register, deposit, refund or return arbitrary bank data to callers.
+ async function preflight(){
+   if(!credentials||!userName.startsWith('r-'))return 'missing_production_api_credentials';
+   try{
+     const data=await request('getOrderStatusExtended.do',{
+       orderNumber:'mtr-check-'+randomBytes(12).toString('hex'),language:'ru'
+     },{allowBankError:true});
+     if(integerEquals(data.errorCode,6))return 'lookup_not_found_expected';
+     if(integerEquals(data.errorCode,5))return 'access_denied_or_password_change_required';
+     return 'unexpected_bank_response';
+   }catch{return 'gateway_unavailable';}
+ }
+ return Object.freeze({enabled,configured,canLookupByNumber:credentials,register,status,preflight});
 }
 module.exports={createGateway,PRODUCTION_URL};
