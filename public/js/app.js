@@ -29,7 +29,7 @@ const State = {
   moderationTimer: null         // таймер polling для панели модерации
 };
 
-const Shop = { databaseReady:false, acceptingOrders:false, adminConfigured:false, customerAccountsEnabled:false, cloudAccountsEnabled:false, cloudAccountApiBase:'', seller:null };
+const Shop = { databaseReady:false, acceptingOrders:false, paymentsOnline:false, adminConfigured:false, customerAccountsEnabled:false, cloudAccountsEnabled:false, cloudAccountApiBase:'', seller:null };
 const CatalogCache=new Map();
 
 // -------------------- API-обёртка --------------------
@@ -667,6 +667,7 @@ const routes = [
   { re: /^\/catalog$/,          render: renderCatalog },
   { re: /^\/product\/(.+)$/,    render: (m) => renderProduct(m[1]) },
   { re: /^\/checkout$/,         render: renderCheckout },
+  { re: /^\/payment-result$/,   render: (_,params) => renderPaymentResult(params.get('ref')) },
   { re: /^\/about$/,            render: renderAbout },
   { re: /^\/contacts$/,         render: renderContacts },
   { re: /^\/blog$/,             render: renderBlog },
@@ -925,7 +926,50 @@ async function renderProduct(slug) {
 // ============================================================
 //  СТРАНИЦА: ОФОРМЛЕНИЕ ЗАКАЗА
 // ============================================================
+function cartOrderFingerprint(){
+  return JSON.stringify(State.cart.map(x=>[x.id,x.quantity]).sort((a,b)=>a[0]-b[0]));
+}
+function pendingOrder(){
+  try{return JSON.parse(sessionStorage.getItem('mtr_v2_pending_order')||'null');}catch{return null;}
+}
+function goToBank(value){
+  const u=new URL(value);
+  if(u.protocol!=='https:'||u.username||u.password||u.port||!['payment.alfabank.ru','pay.alfabank.ru'].includes(u.hostname))
+    throw new Error('Некорректная ссылка на оплату');
+  window.location.assign(u.href);
+}
+async function renderPaymentResult(ref){
+  if(!ref||! /^[a-f0-9-]{36}$/i.test(ref)){
+    app.innerHTML='<div class="container section"><p>Не удалось найти номер платежа.</p><a href="#/catalog">В каталог</a></div>';return;
+  }
+  app.innerHTML='<div class="container section"><div class="spinner">Проверяем оплату…</div></div>';
+  let result;
+  try{result=await api('/orders/payment/'+encodeURIComponent(ref));}
+  catch(e){
+    app.innerHTML='<div class="container section"><div class="info-block"><h2>Проверка оплаты временно недоступна</h2><p>Не оплачивайте повторно. Попробуйте обновить страницу позже.</p><button class="btn btn--primary" id="paymentRefresh">Проверить снова</button></div></div>';
+    $('#paymentRefresh').onclick=()=>renderPaymentResult(ref);return;
+  }
+  const paid=result.paymentStatus==='Оплачен';
+  const refunded=result.paymentStatus==='Возврат';
+  const pending=pendingOrder();
+  if((paid||refunded||result.cancelled)&&pending&&pending.ref===ref){
+    if(paid&&pending.fingerprint===cartOrderFingerprint()){State.cart=[];saveCart();}
+    sessionStorage.removeItem('mtr_v2_pending_order');
+  }
+  const title=paid?'Заказ оплачен':refunded?'Оплата возвращена':result.cancelled?'Заказ отменён':'Ожидаем подтверждения оплаты';
+  const description=paid?'Спасибо! Мы получили подтверждение от банка.':refunded?'Возврат подтверждён банком.':result.cancelled?'Платёж отменён. Вы можете оформить новый заказ.':'Если вы уже оплатили, не проводите платёж повторно. Проверьте статус через некоторое время.';
+  app.innerHTML=`<div class="container page-head"><h1>${title}</h1></div>
+    <div class="container section"><div class="info-block"><h2>Заказ №${esc(result.orderId)}</h2><p>${description}</p><p class="product__price">${money(result.total)}</p>
+    ${!paid&&!refunded&&!result.cancelled?`<button class="btn btn--primary" id="paymentRefresh">Проверить статус</button> ${result.paymentUrl?'<button class="btn btn--ghost" id="paymentRetry">Открыть страницу оплаты</button>':''}`:''}
+    <a class="btn btn--ghost" href="#/catalog">В каталог</a></div></div>`;
+  $('#paymentRefresh')?.addEventListener('click',()=>renderPaymentResult(ref));
+  $('#paymentRetry')?.addEventListener('click',()=>{try{goToBank(result.paymentUrl);}catch(e){toast(e.message,'error');}});
+}
 async function renderCheckout() {
+  const existing=pendingOrder();
+  if(existing?.ref&&existing.fingerprint===cartOrderFingerprint()){
+    navigate('#/payment-result?ref='+encodeURIComponent(existing.ref));return;
+  }
   if (State.cart.length === 0) {
     app.innerHTML = `<div class="container section"><div class="empty">Корзина пуста.<br><button class="btn btn--primary" style="margin-top:16px" onclick="navigate('#/catalog')">В каталог</button></div></div>`;
     return;
@@ -970,9 +1014,10 @@ async function renderCheckout() {
 
           <div class="info-block">
             <h3>Оплата</h3>
+            ${Shop.paymentsOnline?`<label class="radio-card"><input type="radio" name="payment" value="Онлайн" checked><span><b>Онлайн</b><small>Оплата на защищённой странице банка.</small></span></label>`:`
             <label class="radio-card"><input type="radio" name="payment" value="При получении" checked><span><b>При получении</b><small>Согласуйте условия оплаты с магазином при подтверждении заказа</small></span></label>
             <label class="radio-card"><input type="radio" name="payment" value="Согласовать с магазином"><span><b>Согласовать с магазином</b><small>Менеджер свяжется с вами после оформления заказа</small></span></label>
-            <p class="form-hint">Способ оплаты согласуется при подтверждении заказа. До согласования с магазином не переводите деньги.</p>
+            <p class="form-hint">Способ оплаты согласуется при подтверждении заказа. До согласования с магазином не переводите деньги.</p>`}
           </div>
 
           <div class="info-block">
@@ -988,8 +1033,8 @@ async function renderCheckout() {
           <div id="checkoutItems"></div>
           <div class="cart-total" style="margin-top:16px"><span>Стоимость товаров:</span> <b id="checkoutTotal">${money(cartTotal())}</b></div>
           <p class="form-hint">Стоимость товаров указана без доставки. Доставку оплачивает покупатель в пункте выдачи; условия и сроки зависят от выбранной службы.</p>
-          <button class="btn btn--primary btn--block btn--lg" id="placeOrderBtn">Отправить заказ</button>
-          <p class="form-hint" style="text-align:center">Отправка заявки не означает проведение платежа.</p>
+          <button class="btn btn--primary btn--block btn--lg" id="placeOrderBtn">${Shop.paymentsOnline?'Оплатить':'Отправить заказ'}</button>
+          <p class="form-hint" style="text-align:center">${Shop.paymentsOnline?'Вы перейдёте на страницу оплаты.':'Отправка заявки не означает проведение платежа.'}</p>
         </aside>
       </div>
     </div>`;
@@ -1016,7 +1061,7 @@ async function renderCheckout() {
       return toast('Укажите адрес доставки', 'error');
     }
     if (!$('#orderConsent').checked) return toast('Подтвердите согласие на обработку данных', 'error');
-    const fingerprint = JSON.stringify(State.cart.map(x=>[x.id,x.quantity]).sort((a,b)=>a[0]-b[0]));
+    const fingerprint = cartOrderFingerprint();
     let pending = null;
     try { pending = JSON.parse(sessionStorage.getItem('mtr_v2_pending_order')||'null'); } catch {}
     if (!pending || pending.fingerprint !== fingerprint) pending = {fingerprint,key:crypto.randomUUID()};
@@ -1031,6 +1076,14 @@ async function renderCheckout() {
     };
     try {
       const res = await api('/orders', { method: 'POST', body });
+      if(payment==='Онлайн'){
+        if(!res.paymentRef)throw new Error('Не удалось получить номер платежа. Повторите проверку позже.');
+        pending.ref=res.paymentRef;
+        sessionStorage.setItem('mtr_v2_pending_order',JSON.stringify(pending));
+        navigate('#/payment-result?ref='+encodeURIComponent(res.paymentRef));
+        if(res.paymentUrl)goToBank(res.paymentUrl);
+        return;
+      }
       State.cart = []; saveCart(); sessionStorage.removeItem('mtr_v2_pending_order');
       openModal(`
         <div style="text-align:center">
@@ -1773,7 +1826,7 @@ async function loadOrders(first) {
       <div class="order-card__head">
         <span class="order-card__id">Заказ №${o.id}</span>
         <div style="display:flex;gap:8px;align-items:center">
-          <select class="status-select" onchange="changeOrderStatus(${o.id}, this.value)">
+          <select class="status-select" ${o.payment_method==='Онлайн'&&o.payment_status==='Ожидает оплаты'?'disabled':''} onchange="changeOrderStatus(${o.id}, this.value)">
             ${STATUSES.map(s=>`<option ${s===o.status?'selected':''}>${s}</option>`).join('')}
           </select>
           <span class="status-pill">В истории</span>
@@ -1782,9 +1835,10 @@ async function loadOrders(first) {
       <div class="order-card__meta">
         👤 <b>${esc(o.customer_name)}</b> · 📞 <a href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a><br>
         🚚 ${esc(o.delivery_method)}${o.delivery_address?' — '+esc(o.delivery_address):''}<br>
-        💳 ${esc(o.payment_method)} · <label>Оплата: <select class="status-select" aria-label="Статус оплаты заказа №${o.id}" onchange="changePaymentStatus(${o.id},this.value)">
+        💳 ${esc(o.payment_method)} · <label>Оплата: <select class="status-select" ${o.payment_method==='Онлайн'?'disabled':''} aria-label="Статус оплаты заказа №${o.id}" onchange="changePaymentStatus(${o.id},this.value)">
           ${['Ожидает оплаты','Оплачен','Возврат'].map(x=>`<option value="${x}" ${x===o.payment_status?'selected':''}>${x}</option>`).join('')}
         </select></label><br>
+        ${o.payment_method==='Онлайн'?'<small>Номер в банке: mtr-'+esc(o.id)+(o.online_registration_state==='review'?' · требуется проверка операции':'')+'</small><br>':''}
         🕒 ${formatShopDate(o.created_at)}
         ${o.comment?`<br>💬 <i>${esc(o.comment)}</i>`:''}
       </div>
@@ -1904,6 +1958,7 @@ async function initializeShop(){
     const cfg=await api('/config');
     Shop.databaseReady=!!cfg.databaseReady;
     Shop.acceptingOrders=!!cfg.acceptingOrders;
+    Shop.paymentsOnline=!!cfg.paymentsOnline;
     Shop.adminConfigured=!!cfg.adminConfigured;
     Shop.customerAccountsEnabled=!!cfg.customerAccountsEnabled;
     Shop.cloudAccountsEnabled=!!cfg.cloudAccountsEnabled;
@@ -1976,9 +2031,17 @@ async function initializeShop(){
 renderAuthUI();
 updateCartBadge();
 updateFavBadge();
-initializeShop();
-if (!window.location.hash) window.location.hash = '#/';
-router();
+(async()=>{
+  await initializeShop();
+  if(window.location.pathname==='/payment/return'){
+    const ref=new URLSearchParams(window.location.search).get('ref')||'';
+    history.replaceState(null,'','/#/payment-result?ref='+encodeURIComponent(ref));
+  }else if(!window.location.hash){
+    history.replaceState(null,'','/#/');
+  }
+  router();
+})();
 
 // Проверяем валидность токена при загрузке
 // Session is verified by initializeShop after the database is ready.
+
