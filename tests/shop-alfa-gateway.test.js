@@ -19,7 +19,7 @@ test('register sends trusted amount and return URL via POST',async()=>{
  const gateway=createGateway({env,fetchImpl:stub({orderId:id,formUrl:paymentUrl},(url,opts)=>{
   assert.equal(url,PRODUCTION_URL+'/register.do');
   assert.equal(opts.method,'POST');
-  assert.equal(opts.redirect,'error');
+  assert.equal(opts.redirect,'manual');
   assert.equal(opts.body.get('token'),env.ALFA_PAYMENT_TOKEN);
   assert.equal(opts.body.get('amount'),'12345');
   assert.equal(opts.body.get('orderNumber'),'mtr-123');
@@ -96,4 +96,27 @@ test('preflight returns fixed diagnostics only, never bank message or identifier
  }
  const bank=createGateway({env,fetchImpl:async()=>{throw Error('private response');}});
  assert.equal(await bank.preflight(),'gateway_unavailable');
+});
+
+test('preflight reports sanitized TLS and network failure codes',async()=>{
+ const env={ALFA_API_LOGIN:'r-example-api',ALFA_API_PASSWORD:'fake-only'};
+ for(const [code,expected] of [['UNABLE_TO_VERIFY_LEAF_SIGNATURE','gateway_tls_UNABLE_TO_VERIFY_LEAF_SIGNATURE'],['ECONNRESET','gateway_network_ECONNRESET'],['private value','gateway_unavailable']]){
+  const bank=createGateway({env,fetchImpl:async()=>{throw Object.assign(Error('private bank request'),{cause:{code}});}});
+  assert.equal(await bank.preflight(),expected);
+ }
+});
+test('preflight distinguishes HTTP failures, rejects redirects and never logs response body',async()=>{
+ const env={ALFA_API_LOGIN:'r-example-api',ALFA_API_PASSWORD:'fake-only'};
+ for(const code of [301,401,403,404,500,503]){
+  let calls=0;
+  const bank=createGateway({env,fetchImpl:async(url,opts)=>{
+   calls++;
+   assert.equal(opts.redirect,'manual');
+   return {ok:false,status:code,json:async()=>assert.fail('body parsed')};
+  }});
+  assert.equal(await bank.preflight(),'gateway_http_'+code);
+  assert.equal(calls,1);
+ }
+ const bank=createGateway({env,fetchImpl:async()=>({ok:true,json:async()=>{throw Error('private bank data');}})});
+ assert.equal(await bank.preflight(),'gateway_invalid_json');
 });
