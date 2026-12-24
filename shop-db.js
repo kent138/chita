@@ -125,6 +125,8 @@ async function bootstrap() {
       // Non-destructive upgrade for independent Russian PostgreSQL installations.
       // Never executed against the externally managed Swedish catalogue schema.
       await c.query("ALTER TABLE shop_users ADD COLUMN IF NOT EXISTS cart JSONB NOT NULL DEFAULT '[]'::jsonb");
+      await c.query("CREATE TABLE IF NOT EXISTS shop_alfa_payments (order_id BIGINT PRIMARY KEY REFERENCES shop_orders(id), public_ref UUID NOT NULL UNIQUE, request_hash CHAR(64) NOT NULL, registration_state VARCHAR(20) NOT NULL DEFAULT 'new' CHECK(registration_state IN ('new','registering','registered','review')), bank_order_id UUID UNIQUE, payment_url TEXT, last_checked_at TIMESTAMPTZ)");
+
     }
     const n=(await c.query('SELECT count(*)::int AS n FROM shop_products')).rows[0].n;
     if (n === 0) {
@@ -186,3 +188,4 @@ function mapProduct(p){
     createdAt:p.created_at,updatedAt:p.updated_at};
 }
 module.exports={pool,ready,mapProduct};
+
