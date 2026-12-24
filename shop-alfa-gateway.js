@@ -32,21 +32,37 @@ function createGateway({env=process.env,fetchImpl=globalThis.fetch}={}){
  const configured=credentials||token.length>0;
  const enabled=env.ALFA_PAYMENTS_ENABLED==='1'&&configured;
  const auth=credentials?{userName,password}:{token};
+ // Diagnostics are intentionally restricted to fixed labels and numeric HTTP
+ // status. Never expose raw errors, response bodies, headers, or credentials.
+ function networkDiagnostic(e){
+   const code=e?.cause?.code||e?.code;
+   const tlsCodes=new Set(['UNABLE_TO_VERIFY_LEAF_SIGNATURE','UNABLE_TO_GET_ISSUER_CERT','UNABLE_TO_GET_ISSUER_CERT_LOCALLY','SELF_SIGNED_CERT_IN_CHAIN','DEPTH_ZERO_SELF_SIGNED_CERT','CERT_HAS_EXPIRED','CERT_NOT_YET_VALID','ERR_TLS_CERT_ALTNAME_INVALID','CERT_UNTRUSTED']);
+   if(tlsCodes.has(code))return 'gateway_tls_'+code;
+   if(['ENOTFOUND','EAI_AGAIN','ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENETUNREACH','EHOSTUNREACH','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET'].includes(code))return 'gateway_network_'+code;
+   if(e?.name==='TimeoutError'||e?.name==='AbortError')return 'gateway_timeout';
+   return 'gateway_unavailable';
+ }
+ function unavailable(diagnostic){return Object.assign(new Error('Alfa gateway unavailable'),{diagnostic});}
  async function request(method,params,{allowBankError=false}={}){
    if(!configured)throw new Error('Alfa payments disabled');
-   let data;
+   let response,data;
    try{
-     const response=await fetchImpl(PRODUCTION_URL+'/'+method,{
+     response=await fetchImpl(PRODUCTION_URL+'/'+method,{
        method:'POST',
-       redirect:'error',
+       redirect:'manual',
        headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},
        body:new URLSearchParams({...auth,...params}),
        signal:AbortSignal.timeout(10000)
      });
-     if(!response.ok)throw new Error('HTTP failure');
-     data=await response.json();
-   }catch{throw new Error('Alfa gateway unavailable');}
-   if(!data||typeof data!=='object'||(!allowBankError&&data.errorCode!==undefined&&!integerEquals(data.errorCode,0)))
+   }catch(e){throw unavailable(networkDiagnostic(e));}
+   // Never follow redirects, including same-origin redirects.
+   if(!response.ok){
+     const code=response.status;
+     throw unavailable(Number.isInteger(code)&&code>=300&&code<=599?'gateway_http_'+code:'gateway_http_failure');
+   }
+   try{data=await response.json();}
+   catch{throw unavailable('gateway_invalid_json');}
+   if(!data||typeof data!=='object'||Array.isArray(data)||(!allowBankError&&data.errorCode!==undefined&&!integerEquals(data.errorCode,0)))
      throw new Error('Alfa gateway rejected request');
    return data;
  }
@@ -93,7 +109,7 @@ function createGateway({env=process.env,fetchImpl=globalThis.fetch}={}){
      if(integerEquals(data.errorCode,6))return 'lookup_not_found_expected';
      if(integerEquals(data.errorCode,5))return 'access_denied_or_password_change_required';
      return 'unexpected_bank_response';
-   }catch{return 'gateway_unavailable';}
+   }catch(e){return e?.diagnostic||'gateway_unavailable';}
  }
  return Object.freeze({enabled,configured,canLookupByNumber:credentials,register,status,preflight});
 }
