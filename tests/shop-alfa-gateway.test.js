@@ -48,3 +48,21 @@ test('does not expose bank error details',async()=>{
  const gateway=createGateway({env,fetchImpl:stub({errorCode:'5',errorMessage:'fake-local-test-token'})});
  await assert.rejects(gateway.register(expected),e=>!e.message.includes(env.ALFA_PAYMENT_TOKEN));
 });
+test('API credentials let background check recover by order number without a token',async()=>{
+ const env={ALFA_API_LOGIN:'example-api',ALFA_API_PASSWORD:'local-only-fake'};
+ const gateway=createGateway({env,fetchImpl:stub(status,(url,opts)=>{
+  assert.equal(opts.body.get('userName'),'example-api');
+  assert.equal(opts.body.get('password'),'local-only-fake');
+  assert.equal(opts.body.get('orderNumber'),expected.orderNumber);
+  assert.equal(opts.body.has('token'),false);
+ })});
+ assert.equal(gateway.enabled,false);
+ assert.equal((await gateway.status(null,expected)).paid,true);
+});
+test('passes an opaque return reference for matching a payment',async()=>{
+ const gateway=createGateway({env,fetchImpl:stub({orderId:id,formUrl:paymentUrl},(url,opts)=>{
+  assert.equal(opts.body.get('returnUrl'),'https://matreshka-chita.ru/payment/return?ref='+id);
+  assert.equal(opts.body.get('failUrl'),opts.body.get('returnUrl'));
+ })});
+ await gateway.register({...expected,returnRef:id});
+});
