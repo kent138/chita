@@ -974,24 +974,8 @@ async function renderCheckout() {
     app.innerHTML = `<div class="container section"><div class="empty">Корзина пуста.<br><button class="btn btn--primary" style="margin-top:16px" onclick="navigate('#/catalog')">В каталог</button></div></div>`;
     return;
   }
-  if (!Shop.acceptingOrders) {
-    app.innerHTML = `
-      <div class="container page-head"><h1>Оформление заказа</h1></div>
-      <div class="container section" style="padding-top:16px">
-        <div class="info-block checkout-pending" style="max-width:760px;margin:auto">
-          <h2>Ваш заказ</h2>
-          ${State.cart.map(i=>`<div class="checkout-pending__item"><span>${esc(i.name)} × ${itemQuantity(i,i.quantity)}</span><b>${money(i.price*i.quantity)}</b></div>`).join('')}
-          <div class="cart-total" style="margin-top:20px"><span>Стоимость товаров:</span><b>${money(cartTotal())}</b></div>
-          <p class="form-hint">Доставка по России Почтой России и СДЭК оплачивается отдельно при получении. <a href="#/delivery" data-link>Условия доставки и самовывоза</a>.</p>
-           <div class="cart-actions">
-            <button type="button" class="btn btn--primary btn--block btn--lg" disabled>Оплатить</button>
-            <p class="form-hint" role="status">Онлайн-оплата недоступна. Выбранные товары останутся в корзине.</p>
-            <button type="button" class="btn btn--ghost btn--block" onclick="openCart()">Вернуться в корзину</button>
-          </div>
-        </div>
-      </div>`;
-    return;
-  }
+  const acceptingOrders = Shop.acceptingOrders;
+  const online = acceptingOrders && Shop.paymentsOnline;
   const u = State.user || {};
   app.innerHTML = `
     <div class="container page-head"><h1>Оформление заказа</h1></div>
@@ -1000,21 +984,28 @@ async function renderCheckout() {
         <form id="checkoutForm">
           <div class="info-block">
             <h3>Контактные данные</h3>
-            <div class="form-row"><label>Имя*</label><input name="customerName" value="${esc(u.name||'')}" required></div>
-            <div class="form-row"><label>Телефон*</label><input name="customerPhone" type="tel" value="${esc(u.phone||'')}" placeholder="+7 914 000-00-00" required></div>
+            <div class="form-row"><label>Имя*</label><input name="customerName" autocomplete="name" maxlength="150" value="${acceptingOrders?esc(u.name||''):''}" required ${acceptingOrders?'':'disabled'}></div>
+            <div class="form-row"><label>Телефон*</label><input name="customerPhone" type="tel" autocomplete="tel" maxlength="24" value="${acceptingOrders?esc(u.phone||''):''}" placeholder="+7 914 000-00-00" required ${acceptingOrders?'':'disabled'}></div>
           </div>
 
           <div class="info-block">
-            <h3>Способ доставки</h3>
-            <label class="radio-card"><input type="radio" name="delivery" value="Самовывоз" checked><span><b>Самовывоз</b><small>Оплаченный заказ: ул. Бутина, 44, пом. 1, Чита — пн–сб, 12:00–18:00. Воскресенье — уточняйте по телефону.</small></span></label>
-            <label class="radio-card"><input type="radio" name="delivery" value="Почта России"><span><b>Почта России</b><small>По России, доставка оплачивается при получении</small></span></label>
-            <label class="radio-card"><input type="radio" name="delivery" value="СДЭК"><span><b>СДЭК</b><small>По России, доставка оплачивается при получении</small></span></label>
-            <div class="form-row" id="addressRow" hidden><label>Адрес доставки</label><input name="deliveryAddress" placeholder="Город, улица, дом, индекс"></div>
+            <h3>Способ получения</h3>
+            <label class="radio-card"><input type="radio" name="receiving" value="pickup" checked><span><b>Самовывоз</b><small>г. Чита, ул. Бутина, 44, помещение 1. Пн–сб, 12:00–18:00; воскресенье — уточняйте по телефону.</small></span></label>
+            <label class="radio-card"><input type="radio" name="receiving" value="delivery"><span><b>Доставка по России</b><small>Доставку оплачивает покупатель при получении.</small></span></label>
+            <div id="deliveryFields" hidden>
+              <h4 style="margin:16px 0 8px">Служба доставки</h4>
+              <label class="radio-card"><input type="radio" name="carrier" value="Почта России" checked disabled><span><b>Почта России</b></span></label>
+              <label class="radio-card"><input type="radio" name="carrier" value="СДЭК" disabled><span><b>СДЭК</b></span></label>
+              <div class="form-row"><label for="deliveryCity">Город / населённый пункт*</label><input id="deliveryCity" name="deliveryCity" autocomplete="address-level2" maxlength="150" placeholder="Например, Иркутск" disabled></div>
+              <div class="form-row"><label for="deliveryAddress">Адрес получения*</label><input id="deliveryAddress" name="deliveryAddress" maxlength="400" placeholder="Адрес почтового отделения и индекс" disabled></div>
+              <p class="form-hint" id="deliveryHint">Укажите адрес почтового отделения и индекс.</p>
+            </div>
+            <a href="#/delivery" data-link>Условия доставки и самовывоза</a>
           </div>
 
           <div class="info-block">
             <h3>Оплата</h3>
-            ${Shop.paymentsOnline?`<label class="radio-card"><input type="radio" name="payment" value="Онлайн" checked><span><b>Онлайн</b><small>Оплата на защищённой странице банка.</small></span></label>`:`
+            ${!acceptingOrders?'<p class="form-hint">Онлайн-оплата пока недоступна.</p>':online?`<label class="radio-card"><input type="radio" name="payment" value="Онлайн" checked><span><b>Онлайн</b><small>Оплата на защищённой странице банка.</small></span></label>`:`
             <label class="radio-card"><input type="radio" name="payment" value="При получении" checked><span><b>При получении</b><small>Согласуйте условия оплаты с магазином при подтверждении заказа</small></span></label>
             <label class="radio-card"><input type="radio" name="payment" value="Согласовать с магазином"><span><b>Согласовать с магазином</b><small>Менеджер свяжется с вами после оформления заказа</small></span></label>
             <p class="form-hint">Способ оплаты согласуется при подтверждении заказа. До согласования с магазином не переводите деньги.</p>`}
@@ -1023,9 +1014,9 @@ async function renderCheckout() {
           <div class="info-block">
             <h3>Дополнительно</h3>
             
-            <div class="form-row"><label>Комментарий к заказу</label><textarea name="comment" placeholder="Пожелания по заказу, удобное время доставки…"></textarea></div>
+            <div class="form-row"><label>Комментарий к заказу</label><textarea name="comment" maxlength="2000" placeholder="Пожелания по заказу, удобное время доставки…" ${acceptingOrders?'':'disabled'}></textarea></div>
           </div>
-          <label class="checkbox-row consent-row"><input id="orderConsent" type="checkbox" required><span>Согласен(на) на обработку данных для оформления заказа согласно <a href="#/privacy" data-link>политике конфиденциальности</a></span></label>
+          <label class="checkbox-row consent-row"><input id="orderConsent" type="checkbox" required ${acceptingOrders?'':'disabled'}><span>Согласен(на) на обработку данных для оформления заказа согласно <a href="#/privacy" data-link>политике конфиденциальности</a></span></label>
         </form>
 
         <aside class="filters checkout-summary">
@@ -1033,8 +1024,9 @@ async function renderCheckout() {
           <div id="checkoutItems"></div>
           <div class="cart-total" style="margin-top:16px"><span>Стоимость товаров:</span> <b id="checkoutTotal">${money(cartTotal())}</b></div>
           <p class="form-hint">Стоимость товаров указана без доставки. Доставку оплачивает покупатель в пункте выдачи; условия и сроки зависят от выбранной службы.</p>
-          <button class="btn btn--primary btn--block btn--lg" id="placeOrderBtn">${Shop.paymentsOnline?'Оплатить':'Отправить заказ'}</button>
-          <p class="form-hint" style="text-align:center">${Shop.paymentsOnline?'Вы перейдёте на страницу оплаты.':'Отправка заявки не означает проведение платежа.'}</p>
+          <button type="button" class="btn btn--primary btn--block btn--lg" id="placeOrderBtn" ${acceptingOrders?'':'disabled'}>${online||!acceptingOrders?'Оплатить':'Отправить заказ'}</button>
+          <p class="form-hint" role="status" style="text-align:center">${!acceptingOrders?'Онлайн-оплата недоступна. Выбранные товары останутся в корзине.':online?'Вы перейдёте на страницу оплаты.':'Отправка заявки не означает проведение платежа.'}</p>
+          ${!acceptingOrders?'<button type="button" class="btn btn--ghost btn--block" onclick="openCart()">Вернуться в корзину</button>':''}
         </aside>
       </div>
     </div>`;
@@ -1046,19 +1038,37 @@ async function renderCheckout() {
     $('#checkoutTotal').textContent = money(cartTotal());
   }
   renderSummary();
-  $$('input[name="delivery"]').forEach(r => r.addEventListener('change', () => {
-    $('#addressRow').hidden = r.value === 'Самовывоз';
-  }));
-
+  const form = $('#checkoutForm');
+  function updateDelivery(){
+    const shipped = $('input[name="receiving"]:checked').value === 'delivery';
+    const fields = $('#deliveryFields');
+    fields.hidden = !shipped;
+    fields.style.display = shipped ? '' : 'none';
+    $$('input[name="carrier"]').forEach(r=>r.disabled=!shipped);
+    for(const input of [form.deliveryCity,form.deliveryAddress]){
+      input.disabled=!shipped;
+      input.required=shipped;
+    }
+    const post=$('input[name="carrier"]:checked').value==='Почта России';
+    form.deliveryAddress.placeholder=post?'Адрес почтового отделения и индекс':'Адрес пункта выдачи СДЭК';
+    $('#deliveryHint').textContent=post?'Укажите адрес почтового отделения и индекс.':'Укажите адрес удобного пункта выдачи СДЭК.';
+  }
+  $$('input[name="receiving"], input[name="carrier"]').forEach(r=>r.addEventListener('change',updateDelivery));
+  updateDelivery();
+  form.addEventListener('submit',e=>{e.preventDefault();if(acceptingOrders)$('#placeOrderBtn').click();});
   $('#placeOrderBtn').addEventListener('click', async () => {
-    const form = $('#checkoutForm');
+    if(!acceptingOrders||$('#placeOrderBtn').disabled)return;
     if (!form.customerName.value.trim() || !form.customerPhone.value.trim()) {
       return toast('Заполните имя и телефон', 'error');
     }
-    const delivery = $('input[name="delivery"]:checked').value;
+    const shipped = $('input[name="receiving"]:checked').value === 'delivery';
+    const delivery = shipped ? $('input[name="carrier"]:checked').value : 'Самовывоз';
     const payment = $('input[name="payment"]:checked').value;
-    if (delivery !== 'Самовывоз' && !form.deliveryAddress.value.trim()) {
-      return toast('Укажите адрес доставки', 'error');
+    if (shipped && form.deliveryCity.value.trim().length<2) {
+      return toast('Укажите город или населённый пункт', 'error');
+    }
+    if (shipped && form.deliveryAddress.value.trim().length<5) {
+      return toast('Укажите адрес получения', 'error');
     }
     if (!$('#orderConsent').checked) return toast('Подтвердите согласие на обработку данных', 'error');
     const fingerprint = cartOrderFingerprint();
@@ -1070,7 +1080,8 @@ async function renderCheckout() {
     const body = {
       idempotencyKey:pending.key, consent:true,
       customerName: form.customerName.value, customerPhone: form.customerPhone.value,
-      deliveryMethod: delivery, deliveryAddress: form.deliveryAddress.value,
+      deliveryMethod: delivery, deliveryCity: shipped?form.deliveryCity.value.trim():'',
+      deliveryAddress: shipped?form.deliveryAddress.value.trim():'',
       paymentMethod: payment, comment: form.comment.value,
       items: State.cart.map(i => ({ id: i.id, quantity: i.quantity }))
     };
@@ -1327,6 +1338,7 @@ async function renderAccount(_m, params) {
           <span class="status-pill status-${esc(o.status.replace(/\s/g,''))}">${esc(o.status)}</span>
         </div>
         <div class="order-card__meta">${formatShopDate(o.created_at)} · ${esc(o.delivery_method)} · ${esc(o.payment_method)}</div>
+        <div class="order-card__meta">${o.delivery_address?esc(o.delivery_address):o.delivery_method==='Самовывоз'?'г. Чита, ул. Бутина, 44, помещение 1':''}</div>
         <div class="order-card__items">${o.items.map(i=>`${esc(i.product_name)} × ${i.quantity}`).join('<br>')}</div>
         <div style="text-align:right"><b class="card__price">${money(o.total_price)}</b></div>
       </div>`).join('') : '<div class="empty">У вас пока нет заказов.<br><button class="btn btn--primary" style="margin-top:14px" onclick="navigate(\'#/catalog\')">За покупками</button></div>';
