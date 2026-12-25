@@ -32,13 +32,19 @@ function checkoutInput(body){
  const customerPhone=normPhone(b.customerPhone);
  const deliveryMethod=safeText(b.deliveryMethod,70);
  const paymentMethod=safeText(b.paymentMethod,70);
- const deliveryAddress=safeText(b.deliveryAddress,600);
+ let deliveryAddress='';
+ if(DELIVERY.includes(deliveryMethod)&&deliveryMethod!=='Самовывоз'){
+   const city=typeof b.deliveryCity==='string'?b.deliveryCity.trim().replace(/\s+/g,' '):'';
+   const address=typeof b.deliveryAddress==='string'?b.deliveryAddress.trim().replace(/\s+/g,' '):'';
+   if(city.length<2||city.length>150)throw error('Укажите город или населённый пункт');
+   if(address.length<5||address.length>400)throw error('Укажите полный адрес получения');
+   deliveryAddress='Город: '+city+'; Адрес: '+address;
+ }
  const comment=safeText(b.comment,2000);
  const giftWrap=false; // do not sell an unapproved gift-wrapping service
  const promoCode=''; // discount codes are not configured
  if(customerName.length<2||!DELIVERY.includes(deliveryMethod)||!PAYMENTS.includes(paymentMethod))
    throw error('Заполните имя и выберите доступную доставку и оплату');
- if(deliveryMethod!=='Самовывоз'&&deliveryAddress.length<8)throw error('Укажите полный адрес доставки');
  if(!Array.isArray(b.items)||b.items.length<1||b.items.length>80)throw error('В заказе должно быть от 1 до 80 позиций');
  const quantities=new Map();
  for(const item of b.items){
